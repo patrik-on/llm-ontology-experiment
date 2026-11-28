@@ -9,7 +9,6 @@ import pytest
 pytest.importorskip("pyshacl")
 pytest.importorskip("tree_sitter_java")
 
-from llm_ontology.repair import proposal as P  # noqa: E402
 from llm_ontology.repair import rules as R  # noqa: E402
 from llm_ontology.repair import template_rule as T  # noqa: E402
 from llm_ontology.repair.loop import Loop  # noqa: E402
