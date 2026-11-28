@@ -118,6 +118,10 @@ def rule_ids(base: dict) -> dict[str, str]:
 
 
 def catalogue(base: dict, catalogue: str = DEFAULT_CATALOGUE) -> dict:
+    if catalogue == "template":  # a grammar of rule sentences, no prepared conditions
+        from llm_ontology.repair import template_rule as T
+        return {"version": T.PROMPT_VERSION, "catalogue": "template", "task": base["task"], "rules": rule_ids(base),
+                "where": list(T.WHERE), "what": list(T.WHAT), "name": list(T.NAME), "extra": list(T.EXTRA)}
     if catalogue == "free":  # no conditions: the model writes the query itself
         from llm_ontology.repair import free_rule as F
         return {"version": F.PROMPT_VERSION, "catalogue": "free", "task": base["task"], "rules": rule_ids(base),
@@ -135,6 +139,9 @@ def catalogue(base: dict, catalogue: str = DEFAULT_CATALOGUE) -> dict:
 
 def schema(base: dict, catalogue_version: str = DEFAULT_CATALOGUE) -> dict:
     """JSON schema of ``rule_proposal`` with exactly the enumerations of the catalogue."""
+    if catalogue_version == "template":
+        from llm_ontology.repair import template_rule as T
+        return T.schema(list(rule_ids(base)))
     if catalogue_version == "free":
         from llm_ontology.repair import free_rule as F
         return F.schema(list(rule_ids(base)))
@@ -168,6 +175,9 @@ def schema(base: dict, catalogue_version: str = DEFAULT_CATALOGUE) -> dict:
 
 def prompt_section(base: dict, catalogue_version: str = DEFAULT_CATALOGUE) -> str:
     """The template the model fills in, listing exactly the values the validator accepts."""
+    if catalogue_version == "template":
+        from llm_ontology.repair import template_rule as T
+        return T.prompt_section(base, rule_ids(base))
     if catalogue_version == "free":
         from llm_ontology.repair import free_rule as F
         return F.prompt_section(base, rule_ids(base))
@@ -240,6 +250,7 @@ class RuleProposal(BaseModel):
     applies_when: str | None = None
     must_hold: str | list[str] | None = None
     select: str | None = None  # catalogue "free": the model's own SPARQL SELECT
+    sentences: list[dict] | None = None  # catalogue "template": the filled-in rule sentences
     except_when: str | None = None
     message: str = ""
 
@@ -282,10 +293,13 @@ def _conditions_of(p: RuleProposal, cat: dict) -> list[str]:
 def to_constraint(p: RuleProposal, base: dict, answer: str | None,
                   catalogue_version: str = DEFAULT_CATALOGUE, trigger=None) -> tuple[dict, dict]:
     """Validate an add/revise answer against the catalogue; returns (constraint, evidence check)."""
-    if catalogue_version == "free":
-        from llm_ontology.repair import free_rule as F
+    if catalogue_version in ("free", "template"):
         if p.decision == "revise" and p.target_rule not in rule_ids(base):
             raise R.ProposalError("unknown_target_rule", str(p.target_rule))
+        if catalogue_version == "template":
+            from llm_ontology.repair import template_rule as T
+            return T.to_constraint(p, answer, check_evidence, trigger)
+        from llm_ontology.repair import free_rule as F
         return F.to_constraint(p, answer, check_evidence, trigger)
     cat = catalogue(base, catalogue_version)
     missing = [k for k in ("evidence", "applies_when", "must_hold", "except_when") if getattr(p, k) in (None, "", [])]
@@ -392,7 +406,7 @@ def apply(base: dict, p: RuleProposal, proposal_id: str, answer: str | None,
 
 
 def operation_of(p: RuleProposal, base: dict, catalogue_version: str = DEFAULT_CATALOGUE) -> str:
-    if catalogue_version == "free":
+    if catalogue_version in ("free", "template"):
         return str(p.applies_when)
     cat = catalogue(base, catalogue_version)
     return cat["conditions"][_conditions_of(p, cat)[0]]["operation"]
