@@ -171,3 +171,23 @@ Flags on the 732 stored matrix outputs (bad = final evaluator rejects, ok = acce
 
 Most remaining unflagged failures are invalid Java (no facts can be extracted). New run ID:
 `repair-full-v3-20261128` (the D1 hash changed).
+
+## D2 as rule sentences (2026-11-28)
+
+D2 no longer uses a catalogue. Qwen fills in one or two sentences "In <where> there must / must not be a <what>
+with <old|new name> [<extra>]" (`template_rule.py`, prompt `d2-rule-sentence-v6`); the code translates them into
+SPARQL/SHACL and the same checks as for D3 apply. Accepted rules of D2, D3 and D3o are used at once
+(`--rule-activation immediate`, default): the new rule checks the current answer and the next attempts of the same
+task ("Your own rule ..." in the feedback) and stays active for later tasks. Replay on the 20 failures: 10 rule
+proposals, 8 formally valid; on held-out examples 3 precise (precision ≥ 0.8), 4 too broad (precision < 0.1 – the
+model copied the Extract Variable example to Rename Variable tasks).
+
+Command for the full run (variants C, D1, D2, D3, D3o; new run ID):
+
+```bash
+P=.venv_wsl/bin/python; R=scripts/benchmarks/run_repair_loop.py; ID=repair-full-v3-20261128
+A="--operation all-structural --reuse-first-attempt --variants C,D1,D2,D3,D3o --rule-author openai/gpt-6.2-sol --rule-author-backend openrouter --rule-author-think low"
+$P $R --run-id $ID $A --dry-run
+nohup $P $R --run-id $ID $A > artifacts/evaluation/runs/$ID/run.log 2>&1 &
+$P $R --run-id $ID $A --freeze-d2 && $P $R --run-id $ID $A --report-only
+```

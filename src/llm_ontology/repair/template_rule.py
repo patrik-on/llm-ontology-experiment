@@ -91,7 +91,7 @@ def prompt_section(base: dict, rules_doc: dict[str, str]) -> str:
              "active rule already reports the error, answer none.",
              "- The message says how to fix it; it may use {?m} (the method) and {?name} (the name) and, for "
              "'must not exist' of a local variable or a use, {?line}.", "",
-             "Good examples:",
+             "Examples (they only show the form; write the rule for the operation of this task):",
              "- Inline Variable: In source method after there must not exist a local variable with old name. -> "
              '"Local variable {?name} is still declared in {?m} (line {?line}); inline it and remove it."',
              "- Extract Variable: In requested method after there must exist a local variable with new name "
@@ -125,6 +125,8 @@ def compile_sentences(sentences: list[dict], applies_when: str) -> tuple[str, li
                 or s.get("expect") not in EXPECT or s.get("extra", "none") not in EXTRA:
             raise R.ProposalError("bad_combination", str(s)[:160])
         scope, anchor = WHERE[s["where"]]
+        if WHAT[s["what"]] == "class" and scope == "method":  # "a method/field in the method" = in its class
+            scope, anchor = "class", "before" if s["where"].endswith("before") else "after"
         if WHAT[s["what"]] != scope:
             raise R.ProposalError("bad_combination", f"a {s['what']} needs a {WHAT[s['what']]}, not {s['where']}")
         extra = EXTRA[s.get("extra", "none")]
@@ -169,6 +171,9 @@ def to_constraint(p, answer: str | None, evidence_check, trigger=None) -> tuple[
     alias = {"m": next((v[1:] for v in names if v.startswith("?m")), None),
              "name": "name0", "line": next((v[1:] for v in names if v.startswith("?line")), None)}
     message = p.message
+    for loose, short in (("{m}", "m"), ("{method}", "m"), ("{name}", "name"), ("{new name}", "name"),
+                         ("{old name}", "name"), ("{line}", "line")):  # placeholders written without "?"
+        message = message.replace(loose, "{?" + short + "}")
     for short, var in alias.items():
         if var:
             message = message.replace("{?" + short + "}", "{?" + var + "}")

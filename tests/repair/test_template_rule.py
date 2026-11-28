@@ -48,7 +48,6 @@ def test_sentence_compiles_to_a_general_query():
 
 
 @pytest.mark.parametrize("sentences, code", [
-    ([dict(LOCAL_KEPT, what="field")], "bad_combination"),                      # a field is not in a method
     ([dict(LOCAL_KEPT, where="class after")], "bad_combination"),               # a local is not in a class
     ([dict(LOCAL_KEPT, extra="used for logging")], "bad_combination"),          # extra of a use, not a local
     ([LOCAL_KEPT, LOCAL_KEPT, LOCAL_KEPT], "bad_combination"),                   # at most two sentences
@@ -60,11 +59,17 @@ def test_rejections(env, sentences, code):
     assert (res["valid"], res["reason"]) == (False, code), res
 
 
+def test_member_in_a_method_means_its_class_and_loose_placeholders():
+    select, _ = T.compile_sentences([dict(LOCAL_KEPT, what="field", expect="must exist", name="new name")],
+                                    "Replace Variable With Attribute")
+    assert 'lo:side "after" ; lo:kind "field"' in select
+
+
 def test_valid_sentence_rule(env):
     task, case, d1 = env
     trigger = task.facts(case, case["bad"])
     res = validate(proposal([dict(LOCAL_KEPT, name="new name", what="parameter", expect="must exist")],
-                            message="{?m} must declare the parameter {?name}."), d1, case["bad"], [], "template",
+                            message="{m} must declare the parameter {new name}."), d1, case["bad"], [], "template",
                    trigger)
     assert res["valid"], res
 
