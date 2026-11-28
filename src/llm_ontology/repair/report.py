@@ -175,6 +175,9 @@ def markdown(s: dict, plan: dict) -> str:
     kind = "SKÚŠKA MECHANIZMU (náhradný model, nie výsledky Qwenu)" if plan.get("mock") else "beh s modelom"
     lines = [f"# Slučka C/D1/D2: {plan['run_id']}", "", f"Druh behu: **{kind}**. Model: `{plan['provider']}`. "
              f"Úloha: {plan['task']}, prípady: {s['cases']}, poradie: `{plan['order_seed']}`.", "",
+             *([f"Autori pravidiel: D3 `{plan.get('d3_author', plan['provider'])}`"
+                + (f", D3o `{plan['rule_author']}`" if plan.get("rule_author") else "") + ".", ""]
+               if plan.get("d3_author") or plan.get("rule_author") else []),
              "## Úspešnosť (konečný hodnotiteľ)", "", "| Variant | S@1 | S@2 | S@3 | stavy |", "|---|---:|---:|---:|---|"]
     for v, row in s["success"].items():
         lines.append(f"| {v} | {row['S@1']} | {row['S@2']} | {row['S@3']} | {json.dumps(s['status'][v])} |")

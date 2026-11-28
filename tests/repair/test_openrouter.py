@@ -57,3 +57,17 @@ def test_unsupported_parameters_are_not_sent(monkeypatch):
 def test_local_author_stays_ollama(monkeypatch):
     monkeypatch.setattr(OllamaChatProvider, "_digest", lambda self: "d")
     assert isinstance(rule_author("gpt-oss:20b", context_window_tokens=32768, seed=42), OllamaChatProvider)
+
+
+def test_d3_author_is_recorded_and_used(tmp_path, monkeypatch):
+    """--d3-author gives D3 its own analysis model; the plan and the report name it."""
+    from llm_ontology.repair import runner
+
+    monkeypatch.setattr(runner, "RUNS", tmp_path)
+    args = ["--run-id", "d3a", "--mock", "--variants", "C,D3,D3o", "--d3-author", "gpt-oss:20b",
+            "--rule-author", "openai/gpt-6.2-sol", "--rule-author-backend", "openrouter"]
+    assert runner.main(args) == 0
+    plan = json.loads((tmp_path / "d3a" / "loop_plan.json").read_text(encoding="utf-8"))
+    assert plan["d3_author"] == "gpt-oss:20b" and plan["rule_author"] == "openrouter:openai/gpt-6.2-sol"
+    report = (tmp_path / "d3a" / "loop_report.md").read_text(encoding="utf-8")
+    assert "D3 `gpt-oss:20b`" in report and "D3o `openrouter:openai/gpt-6.2-sol`" in report
