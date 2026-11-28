@@ -15,7 +15,7 @@ from __future__ import annotations
 from llm_ontology.repair import free_rule as F
 from llm_ontology.repair import rules as R
 
-PROMPT_VERSION = "d2-rule-sentence-v6"
+PROMPT_VERSION = "d2-rule-sentence-v7"  # v7: neutral examples (invented operation)
 WHERE = {
     "requested method after": ("method", "lo:targetMethodAfter"),
     "source method after": ("method", "lo:sourceMethodAfter"),
@@ -91,16 +91,17 @@ def prompt_section(base: dict, rules_doc: dict[str, str]) -> str:
              "active rule already reports the error, answer none.",
              "- The message says how to fix it; it may use {?m} (the method) and {?name} (the name) and, for "
              "'must not exist' of a local variable or a use, {?line}.", "",
-             "Examples (they only show the form; write the rule for the operation of this task):",
-             "- Inline Variable: In source method after there must not exist a local variable with old name. -> "
-             '"Local variable {?name} is still declared in {?m} (line {?line}); inline it and remove it."',
-             "- Extract Variable: In requested method after there must exist a local variable with new name "
-             "initialised with the requested expression. -> \"Declare {?name} in {?m} with the requested "
-             "expression.\"",
-             "- Replace Variable With Attribute: In class after there must exist a field with new name.",
+             "Examples of the form only. They use an invented operation \"Move Widget\" that does not exist; "
+             "do not copy them, write the rule for the operation of this task:",
+             "- \"Move Widget\" removes something: In source method after there must not exist a local variable "
+             'with old name. -> "{?name} is still declared in {?m} (line {?line}); remove it."',
+             "- \"Move Widget\" adds something: In class after there must exist a field with new name. -> "
+             '"Declare the field {?name}."',
+             "- Two sentences that must both hold: In requested method after there must not exist a parameter with "
+             "new name. + In source method after there must exist a use of the name with old name.",
              "Bad examples (do not do this):",
-             "- In class after there must not exist a field with old name, for Extract Variable (unrelated to the "
-             "operation; a correct answer may well have such a field).",
+             "- A rule about something the operation does not touch (a correct answer of the operation could break "
+             "it, so it reports correct code).",
              "- A rule that only repeats an active rule's report.", "",
              "Active rules (target_rule for revise):"]
     lines += [f"- {rid}: {doc}" for rid, doc in rules_doc.items()]
