@@ -33,6 +33,13 @@ def _commit() -> str:
         return "unknown"
 
 
+def _author_spec(args) -> str:
+    """The rule author as one string: "<ollama model>" or "openrouter:<model>"."""
+    if args.rule_author.startswith("openrouter:") or args.rule_author_backend == "local":
+        return args.rule_author
+    return "openrouter:" + args.rule_author
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--run-id", required=True)
@@ -66,6 +73,8 @@ def main(argv=None) -> int:
     parser.add_argument("--rule-author", metavar="MODEL", help="rule author of D3o: a local Ollama model (e.g. gpt-oss:20b) or "
                         "openrouter:<model> (e.g. openrouter:openai/gpt-oss-20b, needs OPENROUTER_API_KEY); repairs "
                         "stay with the configured model")
+    parser.add_argument("--rule-author-backend", default="local", choices=["local", "openrouter"],
+                        help="where the rule author runs: local Ollama (default) or OpenRouter (OPENROUTER_API_KEY)")
     parser.add_argument("--rule-author-think", default="low", help="reasoning effort of the rule author (gpt-oss)")
     parser.add_argument("--build-devset", type=int, metavar="N", help="development set: N tasks per stratum")
     parser.add_argument("--first-answers", action="store_true",
@@ -124,7 +133,7 @@ def main(argv=None) -> int:
             provider = ScriptedProvider(scripted(task.cases(), SCENARIO))
         elif args.rule_author:
             from llm_ontology.repair.refactoring_task import rule_author
-            provider = rule_author(args.rule_author, context_window_tokens=config["context_window_tokens"],
+            provider = rule_author(_author_spec(args), context_window_tokens=config["context_window_tokens"],
                                    seed=config["seed"], think=args.rule_author_think)
         else:
             provider = OllamaLoopProvider(context_window_tokens=config["context_window_tokens"], seed=config["seed"])
@@ -168,7 +177,7 @@ def main(argv=None) -> int:
     if args.variants != "C,D1,D2":
         plan["variants"] = args.variants.split(",")
     if args.rule_author:
-        plan.update(rule_author=args.rule_author, rule_author_think=args.rule_author_think)
+        plan.update(rule_author=_author_spec(args), rule_author_think=args.rule_author_think)
     plan["d2_acceptance"] = args.d2_acceptance
     if args.reuse_first_attempt:
         plan["first_attempt"] = "matrix onto_project answers of " + source.name
@@ -200,7 +209,7 @@ def main(argv=None) -> int:
             raise SystemExit("D3o needs --rule-author")
         if not args.mock:
             from llm_ontology.repair.refactoring_task import rule_author
-            authors["D3o"] = rule_author(args.rule_author, context_window_tokens=config["context_window_tokens"],
+            authors["D3o"] = rule_author(_author_spec(args), context_window_tokens=config["context_window_tokens"],
                                          seed=config["seed"], think=args.rule_author_think)
         else:
             authors["D3o"] = provider
