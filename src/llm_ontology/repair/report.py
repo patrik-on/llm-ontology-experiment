@@ -132,7 +132,10 @@ def rule_summary(root: Path, variant: str) -> dict:
         if "heldout_positives" not in checks:
             continue
         caught, fp = len(checks.get("caught") or []), len(checks.get("new_false_positives") or [])
-        rules.append({"task": e["task"], "rule": e.get("rule"), "decision": e["decision"], "reason": e.get("reason"),
+        ver = e.get("verification") or {}
+        rules.append({"task": e["task"], "rule": e.get("rule"), "decision": e["decision"],
+                      "reason": e.get("reason") or (f"(overenie: {ver.get('decision')} {ver.get('reason') or ''})".strip()
+                                                    if ver else ""),
                       "positives": checks["heldout_positives"], "caught": caught, "false_positives": fp,
                       "precision": round(caught / (caught + fp), 3) if caught + fp else None,
                       "recall": round(caught / checks["heldout_positives"], 3) if checks["heldout_positives"] else None,

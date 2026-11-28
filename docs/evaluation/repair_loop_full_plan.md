@@ -132,3 +132,8 @@ $P $R --run-id $ID $A --dry-run
 nohup $P $R --run-id $ID $A > artifacts/evaluation/runs/$ID/run.log 2>&1 &
 $P $R --run-id $ID $A --freeze-d2 && $P $R --run-id $ID $A --report-only   # after the run
 ```
+
+**Acceptance in D3 and D3o (2026-11-28):** every formally valid rule is accepted (read-only SELECT over existing
+facts, no concrete names, valid message, runs within the time limit). The held-out check still runs and is
+stored as `verification` with precision and recall, but it decides nothing, so the model is not limited by
+it. D2 keeps the held-out check as acceptance criterion.

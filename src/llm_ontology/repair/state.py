@@ -97,8 +97,14 @@ class RuleState:
 
     def propose(self, *, task: str, group: str, proposal: dict | None, evidence: dict,
                 trigger: Graph | None, pool: list[Example], answer: str | None = None,
-                reports: list[str] | None = None, catalogue: str = P.DEFAULT_CATALOGUE) -> dict:
-        """Record (and verify) the proposal of one task; returns the ledger entry."""
+                reports: list[str] | None = None, catalogue: str = P.DEFAULT_CATALOGUE,
+                acceptance: str = "verified") -> dict:
+        """Record (and verify) the proposal of one task; returns the ledger entry.
+
+        ``acceptance="formal"`` (D3, D3o): a formally valid rule is accepted as it is; the held-out check
+        still runs, but only as a measurement (``verification``), it decides nothing."""
+        if acceptance not in ("verified", "formal"):
+            raise ValueError("acceptance must be verified or formal")
         if task in self.proposals:
             return self.proposals[task]
         if task not in self.tasks:
@@ -124,6 +130,10 @@ class RuleState:
                                     candidate=candidate, current=current, rule=rule,
                                     operation=P.operation_of(parsed, current, catalogue), trigger=trigger,
                                     trigger_group=group, pool=pool)
+                    if acceptance == "formal":
+                        result = {"decision": "accepted", "reason": "", "checks": result["checks"],
+                                  "seconds": result["seconds"], "acceptance": "formal",
+                                  "verification": {"decision": result["decision"], "reason": result["reason"]}}
                     entry.update(rule=rule, evidence_check=found,
                                  required_facts=next((c.get("required_facts") for r in candidate["rules"]
                                                       if r["id"] == rule for c in r["constraints"]
