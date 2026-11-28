@@ -83,14 +83,18 @@ def build(repo: Path, root: Path, *, candidates_path: Path, pilot_selection: Pat
     return selection["devset"]
 
 
-def first_answers(root: Path, task, provider, *, repo: Path, d1: dict, max_new_tokens: int, analysis_tokens: int) -> list[dict]:
-    """One first answer per task, laid out like a pilot run (see module docstring)."""
+def first_answers(root: Path, task, provider, *, repo: Path, d1: dict, max_new_tokens: int, analysis_tokens: int,
+                  cases: list[dict] | None = None, first_attempt_from: Path | None = None) -> list[dict]:
+    """One first answer per task, laid out like a pilot run (see module docstring). With
+    ``first_attempt_from`` (a matrix run) the stored onto_project answers are used, no generation."""
     root = Path(root)
     loop = Loop(root, task, provider, d1=d1, pool=[], max_new_tokens=max_new_tokens,
-                analysis_tokens=analysis_tokens, variants=("D2",))
-    cases = task.cases()
+                analysis_tokens=analysis_tokens, variants=("D2",), first_attempt_from=first_attempt_from)
+    cases = cases if cases is not None else task.cases()
     plan = {"protocol": "repair_devset_first_answers_v1", "cases": [c["id"] for c in cases],
             "d1_sha256": R.base_hash(d1), "provider": getattr(provider, "name", "?")}
+    if first_attempt_from is not None:
+        plan["first_attempt"] = "matrix onto_project answers of " + Path(first_attempt_from).name
     if (root / "loop_plan.json").exists() and read_json(root / "loop_plan.json") != plan:
         raise SystemExit("Plan changed; use a new run ID")
     write_json(root / "loop_plan.json", plan)
@@ -99,8 +103,11 @@ def first_answers(root: Path, task, provider, *, repo: Path, d1: dict, max_new_t
         cid = case["id"]
         croot = root / "cases" / cid
         prompt1 = task.prompt(case)
-        raw = loop._call(croot / "shared" / "attempt-1", prompt1, task.schema(), max_new_tokens,
-                         kind="generate", case=cid, variant="shared", attempt=1)
+        if first_attempt_from is not None:
+            raw = loop._reuse_first(croot / "shared" / "attempt-1", prompt1, cid)
+        else:
+            raw = loop._call(croot / "shared" / "attempt-1", prompt1, task.schema(), max_new_tokens,
+                             kind="generate", case=cid, variant="shared", attempt=1)
         adir = croot / "D2" / "attempt-1"
         adir.mkdir(parents=True, exist_ok=True)
         if (adir / "check.json").exists():

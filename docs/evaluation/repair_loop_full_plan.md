@@ -94,3 +94,41 @@ $P $R --run-id $ID $A --report-only           # loop_report.md, loop_summary.jso
 
 Trial on 4 tasks (`repair-full-trial-20261128`): runs end to end over four operations, S@1 equals the
 matrix in 4 of 4.
+
+## D3 and D3o: rules written entirely by the model (2026-11-28)
+
+D2 keeps the catalogue (c2). **D3** has no catalogue: the model writes the rule itself as one SPARQL SELECT over
+the facts (`src/llm_ontology/repair/free_rule.py`, prompt `d2-model-rule-v5`); **D3o** is the same, but the
+analysis and the rule come from `gpt-oss:20b` (repairs stay with qwen2.5-coder:7b). People supply only the
+facts (`java_facts` v3: role facts for every operation – the request's old/new name, the requested and the
+source method before/after, their parameters, locals, uses, member names/kinds/modifiers). The validator
+accepts only a read-only SELECT over existing `lo:` facts with no PREFIX/IRIs/updates, no concrete name of the
+task as a constant (`specific_name`), a message that uses only selected variables, and a run on the trigger
+within 20 s; then the same independent check as for D2 (flags the trigger, catches a held-out error, no
+correct example). The report gives, per rule variant, the proposals, rejections by reason and precision /
+recall of each checked rule on held-out examples. D1 is unchanged.
+
+Replay on 20 failed first answers of 40 matrix tasks (8 operations; pool: 732 matrix outputs + 40 references;
+development data):
+
+| | D3 (qwen2.5-coder:7b) | D3o (gpt-oss:20b) |
+|---|---:|---:|
+| proposals add/revise | 4 | 17 |
+| formally valid rules | 3 | 9 |
+| rejected: concrete name / unknown fact / message | 1 / 0 / 0 | 4 / 3 / 1 |
+| accepted after the held-out check | 0 | 1 |
+| valid `none` (cited report verified) | 5 | 0 |
+| analyses cut at the 1024-token limit | 1 | 3 |
+
+Most valid rules were precise on held-out examples (precision 1.0 for 7 of 9 D3o rules) but did not flag the
+answer they were written for (`does_not_flag_trigger`), so they were not accepted.
+
+Command for the full run (new run ID; pool and public-checker results copied from `repair-full-c-d1-d2-20261128`):
+
+```bash
+P=.venv_wsl/bin/python; R=scripts/benchmarks/run_repair_loop.py; ID=repair-full-c-d1-d2-d3-20261128
+A="--operation all-structural --reuse-first-attempt --catalogue c2 --variants C,D1,D2,D3,D3o --rule-author gpt-oss:20b"
+$P $R --run-id $ID $A --dry-run
+nohup $P $R --run-id $ID $A > artifacts/evaluation/runs/$ID/run.log 2>&1 &
+$P $R --run-id $ID $A --freeze-d2 && $P $R --run-id $ID $A --report-only   # after the run
+```

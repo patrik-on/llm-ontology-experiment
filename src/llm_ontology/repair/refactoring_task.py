@@ -188,3 +188,45 @@ class OllamaLoopProvider:
         return Generation(result.response, result.prompt_eval_count, result.eval_count, perf_counter() - start,
                           {"done_reason": result.done_reason, "model_digest": result.model_digest,
                            "temperature": temperature})
+
+
+class OllamaChatProvider:
+    """Another Ollama model as rule author (variant D3o), via /api/chat: gpt-oss returns an empty answer
+    on /api/generate when a JSON schema is given. Same seed, top_p and token limit as the analysis of
+    the other variants; ``think`` sets the reasoning effort (its tokens count toward the limit)."""
+
+    def __init__(self, model: str, *, context_window_tokens: int, seed: int, think: str | bool = "low",
+                 host: str = "http://localhost:11434", timeout: int = 1800):
+        self.model, self.context, self.seed, self.think, self.host, self.timeout = \
+            model, context_window_tokens, seed, think, host, timeout
+        self.name = "ollama-chat:" + model
+        self.digest = self._digest()
+
+    def _request(self, path: str, payload: dict | None = None) -> dict:
+        import urllib.request
+        data = None if payload is None else json.dumps(payload).encode()
+        req = urllib.request.Request(self.host + path, data=data, headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            return json.loads(resp.read().decode())
+
+    def _digest(self) -> str:
+        models = self._request("/api/tags")["models"]
+        found = next((m for m in models if m["name"] == self.model), None)
+        if found is None:
+            raise RuntimeError(f"Ollama model {self.model} is not available")
+        return found["digest"]
+
+    def generate(self, prompt: str, schema: dict, max_tokens: int, temperature: float = 0.0) -> Generation:
+        if self._digest() != self.digest:
+            raise RuntimeError("Model digest changed: " + self.model)
+        start = perf_counter()
+        out = self._request("/api/chat", {
+            "model": self.model, "messages": [{"role": "user", "content": prompt}], "stream": False,
+            "format": schema, "think": self.think,
+            "options": {"num_ctx": self.context, "num_predict": max_tokens, "temperature": temperature,
+                        "top_p": 0.9, "seed": self.seed}})
+        message = out.get("message") or {}
+        return Generation(message.get("content", ""), out.get("prompt_eval_count"), out.get("eval_count"),
+                          perf_counter() - start, {"done_reason": out.get("done_reason"), "model": self.model,
+                                                   "model_digest": self.digest, "think": self.think,
+                                                   "thinking_chars": len(message.get("thinking") or "")})

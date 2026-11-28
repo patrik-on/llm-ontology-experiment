@@ -34,6 +34,11 @@ from llm_ontology.repair.state import RuleState
 from llm_ontology.repair.verify import Example
 
 VARIANTS = ("C", "D1", "D2")
+# D2: rules from the catalogue (c1/c2); D3: rules written entirely by the model (catalogue "free");
+# D3o: as D3, but the analysis and the rules come from another model (the rule author)
+ALL_VARIANTS = ("C", "D1", "D2", "D3", "D3o")
+RULE_VARIANTS = ("D2", "D3", "D3o")
+VARIANT_CATALOGUE = {"D3": "free", "D3o": "free"}  # D2 uses the run's catalogue
 MAX_ATTEMPTS = 3
 MAX_TOOL_MESSAGES = 5
 MAX_RULE_MESSAGES = 5
@@ -191,7 +196,7 @@ def analysis_prompt(variant: str, prompt1: str, raw: str, check: Check, reports:
         rule, rtotal = _clip(reports, MAX_RULE_MESSAGES)
         lines += [f"Rule checks, {len(rule)} of {rtotal} violations:", *(["- " + m for m in rule] or ["- (none)"])]
     lines += ["", "### Instructions"]
-    if variant == "D2":
+    if variant in RULE_VARIANTS:
         lines += [AUTHOR_INSTRUCTION, "", P.prompt_section(base, catalogue), "",
                   "Return JSON with: location, cause, rule_proposal."]
     else:
@@ -204,25 +209,29 @@ class Loop:
     def __init__(self, root: Path, task: Task, provider: Provider, *, d1: dict, pool: list[Example],
                  max_new_tokens: int, analysis_tokens: int, variants=VARIANTS, catalogue: str = P.DEFAULT_CATALOGUE,
                  first_attempt_from: Path | None = None, repair_temperature: float = 0.0,
-                 feedback_style: str = FEEDBACK_VERSION):
+                 feedback_style: str = FEEDBACK_VERSION, authors: dict | None = None):
         self.root, self.task, self.provider = Path(root), task, provider
+        self.authors = dict(authors or {})  # variant -> provider of its analysis (default: the repair model)
         # matrix run whose onto_project answers are reused as the shared first attempt (S@1 = that arm)
         self.first_attempt_from = Path(first_attempt_from) if first_attempt_from else None
         self.repair_temperature = repair_temperature  # repair attempts only; same for C, D1 and D2
         if feedback_style not in FEEDBACK_VERSIONS:
             raise ValueError("unknown feedback style " + feedback_style)
         self.feedback_style = feedback_style
-        self.catalogue = catalogue
+        self.catalogue = catalogue  # of D2; D3 and D3o always use "free"
         self.d1, self.pool = d1, pool
         self.max_new_tokens, self.analysis_tokens = max_new_tokens, analysis_tokens
         self.variants = tuple(variants)
         self.d1_sha = R.base_hash(d1)
-        self.state = RuleState(self.root / "rulebase_d2", d1) if "D2" in self.variants else None
+        if "D3o" in self.variants and "D3o" not in self.authors:
+            raise ValueError("D3o needs a rule author (authors={'D3o': provider})")
+        self.states = {v: RuleState(self.root / f"rulebase_{v.lower()}", d1) for v in self.variants if v in RULE_VARIANTS}
+        self.state = self.states.get("D2")
         self.calls_path = self.root / "calls.jsonl"
 
     # ----- model calls -----------------------------------------------------------------
     def _call(self, out: Path, prompt: str, schema: dict, max_tokens: int, *, kind: str, case: str,
-              variant: str, attempt: int, temperature: float = 0.0) -> str:
+              variant: str, attempt: int, temperature: float = 0.0, provider=None) -> str:
         """Generate once; a stored response is reused on resume and never charged twice."""
         if (out / "raw.txt").exists() and (out / "prompt.txt").exists():
             if (out / "prompt.txt").read_text(encoding="utf-8") != prompt:
@@ -230,8 +239,9 @@ class Loop:
             return (out / "raw.txt").read_text(encoding="utf-8")
         out.mkdir(parents=True, exist_ok=True)
         (out / "prompt.txt").write_text(prompt, encoding="utf-8")
-        gen = self.provider.generate(prompt, schema, max_tokens, temperature) if temperature else \
-            self.provider.generate(prompt, schema, max_tokens)
+        provider = provider or self.provider
+        gen = provider.generate(prompt, schema, max_tokens, temperature) if temperature else \
+            provider.generate(prompt, schema, max_tokens)
         (out / "raw.txt").write_text(gen.text, encoding="utf-8")
         write_json(out / "generation.json", {"prompt_sha256": sha(prompt), "response_sha256": sha(gen.text),
                                              "prompt_tokens": gen.prompt_tokens, "output_tokens": gen.output_tokens,
@@ -293,8 +303,8 @@ class Loop:
             version, base = None, None
             if variant == "D1":
                 version, base = "D1", self.d1
-            elif variant == "D2":
-                number, base = self.state.begin_task(cid, group)
+            elif variant in self.states:
+                number, base = self.states[variant].begin_task(cid, group)
                 version = f"D2 v{number}"
             shadow = self.d1 if variant == "C" else base
             attempts, raw, diagnosis, status, feedback = [], raw1, None, "failed", ""
@@ -333,19 +343,22 @@ class Loop:
                                                    "base_sha256": R.base_hash(base) if base else None})
 
     def _analyse(self, variant, case, group, prompt1, raw, check, reports, base, vroot) -> dict:
-        schema = d2_schema(base, self.catalogue) if variant == "D2" else Diagnosis.model_json_schema()
-        prompt = analysis_prompt(variant, prompt1, raw, check, reports, base, self.task.kind, self.catalogue)
+        rules = variant in self.states
+        catalogue = VARIANT_CATALOGUE.get(variant, self.catalogue)
+        schema = d2_schema(base, catalogue) if rules else Diagnosis.model_json_schema()
+        prompt = analysis_prompt(variant, prompt1, raw, check, reports, base, self.task.kind, catalogue)
         text = self._call(vroot / "analysis", prompt, schema, self.analysis_tokens,
-                          kind="analysis", case=case["id"], variant=variant, attempt=1)
+                          kind="analysis", case=case["id"], variant=variant, attempt=1,
+                          provider=self.authors.get(variant))
         try:
             payload = json.loads(text)
             diagnosis = {"location": str(payload.get("location", ""))[:MAX_MESSAGE_CHARS],
                          "cause": str(payload.get("cause", ""))[:2 * MAX_MESSAGE_CHARS]}
-            proposal = payload.get("rule_proposal") if variant == "D2" else None
+            proposal = payload.get("rule_proposal") if rules else None
         except (ValueError, AttributeError):
             diagnosis, proposal = {"location": "(unparseable analysis)", "cause": ""}, None
         write_json(vroot / "analysis" / "diagnosis.json", diagnosis)
-        if variant == "D2":
+        if rules:
             trigger = None
             if check.source is not None:
                 try:
@@ -355,11 +368,11 @@ class Loop:
             evidence = {"prompt_sha256": sha(prompt1), "answer_sha256": sha(raw), "status": check.status,
                         "tool_messages": check.messages[:MAX_TOOL_MESSAGES], "rule_reports": reports,
                         "diagnosis": diagnosis}
-            entry = self.state.propose(task=case["id"], group=group,
+            entry = self.states[variant].propose(task=case["id"], group=group,
                                        proposal=proposal if proposal else {"decision": "none", "covered_by": {"rule": "none", "report": ""},
                                                                            "reason": "no rule proposal in the analysis"},
                                        evidence=evidence, trigger=trigger, pool=self.pool,
-                                       answer=check.source, reports=reports, catalogue=self.catalogue)
+                                       answer=check.source, reports=reports, catalogue=catalogue)
             write_json(vroot / "analysis" / "proposal.json", entry)
         return diagnosis
 

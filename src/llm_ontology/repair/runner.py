@@ -47,7 +47,8 @@ def main(argv=None) -> int:
     parser.add_argument("--replay-d2-from", metavar="RUN_ID")
     parser.add_argument("--rules-d1", metavar="TTL", help="D1 base for the replay (default: the source run's v0); e.g. "
                         "configs/repair/rules_d1/refactoring.ttl")
-    parser.add_argument("--catalogue", default="c1", choices=["c1", "c2"], help="D2 condition catalogue")
+    parser.add_argument("--catalogue", default="c1", choices=["c1", "c2", "free"],
+                        help="D2 condition catalogue; free = the model writes the rule query itself")
     parser.add_argument("--source-run", metavar="RUN_ID", help="selection.json of this run instead of the "
                         "configured matrix run (e.g. a development set)")
     parser.add_argument("--operation", help="operation of the matrix tasks (default: the configured pilot "
@@ -58,6 +59,11 @@ def main(argv=None) -> int:
                         help="repair prompt text (same for C, D1 and D2)")
     parser.add_argument("--repair-temperature", type=float, default=0.0,
                         help="sampling temperature of repair attempts 2-3 (attempt 1 and analyses stay at 0)")
+    parser.add_argument("--variants", default="C,D1,D2", help="comma separated: C, D1, D2 (catalogue rules), D3 (rules "
+                        "written by the model), D3o (as D3, analysis and rules by --rule-author)")
+    parser.add_argument("--rule-author", metavar="MODEL", help="rule author of D3o (e.g. gpt-oss:20b); repairs stay "
+                        "with the configured model")
+    parser.add_argument("--rule-author-think", default="low", help="reasoning effort of the rule author (gpt-oss)")
     parser.add_argument("--build-devset", type=int, metavar="N", help="development set: N tasks per stratum")
     parser.add_argument("--first-answers", action="store_true",
                         help="one first answer per task of --source-run, checked and scored, pilot run layout")
@@ -91,12 +97,17 @@ def main(argv=None) -> int:
         task = RefactoringTask(source, args.operation or config["pilot"][args.task]["operation"])
         if args.first_answers:
             from llm_ontology.repair import devset
-            if root.resolve() != source.resolve():
+            if root.resolve() != source.resolve() and not args.reuse_first_attempt:
                 raise SystemExit("--first-answers writes into the development-set run: use --run-id = --source-run")
+            from llm_ontology.repair.refactoring_task import order as _order
+            selected = _order(task.cases(), config["order_seed"]) if args.reuse_first_attempt else task.cases()
+            if args.cases != "all":
+                selected = selected[:int(args.cases)]
             provider = OllamaLoopProvider(context_window_tokens=config["context_window_tokens"], seed=config["seed"])
             rows = devset.first_answers(root, task, provider, repo=REPO, d1=d1,
                                         max_new_tokens=config["max_new_tokens"][args.task],
-                                        analysis_tokens=config["analysis_max_new_tokens"])
+                                        analysis_tokens=config["analysis_max_new_tokens"], cases=selected,
+                                        first_attempt_from=source if args.reuse_first_attempt else None)
             print(f"{len(rows)} first answers, {sum(r['public'] == 'PASSED' for r in rows)} pass the public checker, "
                   f"{sum(r['final_success'] for r in rows)} the final evaluator -> {root / 'first_answers.json'}")
             return 0
@@ -108,6 +119,10 @@ def main(argv=None) -> int:
         if args.mock:
             from llm_ontology.repair.mock import ScriptedProvider, SCENARIO, scripted
             provider = ScriptedProvider(scripted(task.cases(), SCENARIO))
+        elif args.rule_author:
+            from llm_ontology.repair.refactoring_task import OllamaChatProvider
+            provider = OllamaChatProvider(args.rule_author, context_window_tokens=config["context_window_tokens"],
+                                          seed=config["seed"], think=args.rule_author_think)
         else:
             provider = OllamaLoopProvider(context_window_tokens=config["context_window_tokens"], seed=config["seed"])
         if root.exists() and (root / "loop_plan.json").exists():
@@ -147,6 +162,10 @@ def main(argv=None) -> int:
         plan["operation"] = args.operation
     if args.repair_temperature:
         plan["repair_temperature"] = args.repair_temperature
+    if args.variants != "C,D1,D2":
+        plan["variants"] = args.variants.split(",")
+    if args.rule_author:
+        plan.update(rule_author=args.rule_author, rule_author_think=args.rule_author_think)
     if args.reuse_first_attempt:
         plan["first_attempt"] = "matrix onto_project answers of " + source.name
     if args.feedback != FEEDBACK_VERSION:
@@ -168,12 +187,27 @@ def main(argv=None) -> int:
             raise SystemExit("Run --build-pool first")
         pool = load_pool(pool_path)
         provider = OllamaLoopProvider(context_window_tokens=config["context_window_tokens"], seed=config["seed"])
+    from llm_ontology.repair.loop import ALL_VARIANTS
+    variants, authors = tuple(args.variants.split(",")), {}
+    if set(variants) - set(ALL_VARIANTS):
+        raise SystemExit("unknown variants: " + ", ".join(sorted(set(variants) - set(ALL_VARIANTS))))
+    if "D3o" in variants:
+        if not args.rule_author:
+            raise SystemExit("D3o needs --rule-author")
+        if not args.mock:
+            from llm_ontology.repair.refactoring_task import OllamaChatProvider
+            authors["D3o"] = OllamaChatProvider(args.rule_author, context_window_tokens=config["context_window_tokens"],
+                                                seed=config["seed"], think=args.rule_author_think)
+        else:
+            authors["D3o"] = provider
     loop = Loop(root, task, provider, d1=d1, pool=pool, max_new_tokens=config["max_new_tokens"][args.task],
                 analysis_tokens=config["analysis_max_new_tokens"], catalogue=args.catalogue,
                 first_attempt_from=source if args.reuse_first_attempt else None,
-                repair_temperature=args.repair_temperature, feedback_style=args.feedback)
+                repair_temperature=args.repair_temperature, feedback_style=args.feedback,
+                variants=variants, authors=authors)
     if args.freeze_d2:
-        print(json.dumps(loop.state.freeze()))
+        for name, state in loop.states.items():
+            print(name, json.dumps(state.freeze()))
         return 0
     if not args.report_only:
         loop.run(cases)

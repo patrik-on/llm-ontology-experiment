@@ -17,7 +17,7 @@ from typing import Any
 from rdflib import Graph
 from rdflib.namespace import SH
 
-from llm_ontology.repair.java_facts import VOCABULARY, VOCABULARY_V1
+from llm_ontology.repair.java_facts import VOCABULARY, VOCABULARY_V1, VOCABULARY_V2_ADDED
 
 LOS = "https://w3id.org/llm-ontology/shapes#"
 PREFIXES = """@prefix sh:   <http://www.w3.org/ns/shacl#> .
@@ -169,7 +169,9 @@ def load_d1(task: str, ttl_path: Path) -> dict:
     rules: dict[str, list[str]] = {}
     for shape in shapes:
         rules.setdefault(shape.split("_", 1)[0], []).append(shape)
-    vocabulary = VOCABULARY if "# facts: repair-facts-v2" in text else VOCABULARY_V1  # v1 base hash unchanged
+    # the vocabulary the D1 file declares (its base hash stays fixed when later fact versions are added)
+    vocabulary = (VOCABULARY if "# facts: repair-facts-v3" in text else
+                  VOCABULARY_V1 | VOCABULARY_V2_ADDED if "# facts: repair-facts-v2" in text else VOCABULARY_V1)
     base = {"task": task, "facts_vocabulary": sorted(vocabulary), "handwritten_ttl": text,
             "handwritten_sha256": sha(text),
             "rules": [{"id": rid, "origin": "D1", "constraints": [{"kind": "handwritten", "shapes": s}]}
@@ -201,8 +203,11 @@ def _select(constraint: dict) -> str:
 
 
 def _template_ttl(shape: str, constraint: dict) -> str:
-    spec = TEMPLATES[constraint["template"]]
-    select = _select(constraint)
+    if constraint["kind"] == "sparql":  # written by the model (free_rule), checked before it gets here
+        spec, select = {"target": "lo:RefactoringRequest"}, constraint["select"].replace("\\", "\\\\")
+    else:
+        spec = TEMPLATES[constraint["template"]]
+        select = _select(constraint)
     message = (shape.rsplit("_t", 1)[0] + " " + constraint["message"]).replace("\\", "\\\\").replace('"', '\\"')
     return (f"los:{shape} a sh:NodeShape ;\n  sh:targetClass {spec['target']} ;\n  sh:sparql [\n"
             f"    a sh:SPARQLConstraint ; sh:prefixes los: ; sh:severity sh:Violation ;\n"
@@ -230,7 +235,7 @@ def render(base: dict) -> str:
         raise ValueError("Handwritten shapes not owned by a rule: " + ", ".join(sorted(present - active)))
     for rule in base["rules"]:
         for k, c in enumerate(rule["constraints"]):
-            if c["kind"] == "template":
+            if c["kind"] in ("template", "sparql"):
                 parts.append(_template_ttl(f"{rule['id']}_t{k}", c))
     return "\n".join(parts)
 
