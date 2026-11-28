@@ -211,9 +211,11 @@ class Loop:
     def __init__(self, root: Path, task: Task, provider: Provider, *, d1: dict, pool: list[Example],
                  max_new_tokens: int, analysis_tokens: int, variants=VARIANTS, catalogue: str = P.DEFAULT_CATALOGUE,
                  first_attempt_from: Path | None = None, repair_temperature: float = 0.0,
-                 feedback_style: str = FEEDBACK_VERSION, authors: dict | None = None):
+                 feedback_style: str = FEEDBACK_VERSION, authors: dict | None = None,
+                 acceptance: dict | None = None):
         self.root, self.task, self.provider = Path(root), task, provider
         self.authors = dict(authors or {})  # variant -> provider of its analysis (default: the repair model)
+        self.acceptance = {**VARIANT_ACCEPTANCE, **(acceptance or {})}  # variant -> "formal" | "verified"
         # matrix run whose onto_project answers are reused as the shared first attempt (S@1 = that arm)
         self.first_attempt_from = Path(first_attempt_from) if first_attempt_from else None
         self.repair_temperature = repair_temperature  # repair attempts only; same for C, D1 and D2
@@ -375,7 +377,7 @@ class Loop:
                                                                            "reason": "no rule proposal in the analysis"},
                                        evidence=evidence, trigger=trigger, pool=self.pool,
                                        answer=check.source, reports=reports, catalogue=catalogue,
-                                       acceptance=VARIANT_ACCEPTANCE.get(variant, "verified"))
+                                       acceptance=self.acceptance.get(variant, "verified"))
             write_json(vroot / "analysis" / "proposal.json", entry)
         return diagnosis
 
