@@ -63,8 +63,9 @@ def main(argv=None) -> int:
                         "written by the model), D3o (as D3, analysis and rules by --rule-author)")
     parser.add_argument("--d2-acceptance", default="formal", choices=["formal", "verified"],
                         help="D2: accept every formally valid rule (default) or only after the held-out check")
-    parser.add_argument("--rule-author", metavar="MODEL", help="rule author of D3o (e.g. gpt-oss:20b); repairs stay "
-                        "with the configured model")
+    parser.add_argument("--rule-author", metavar="MODEL", help="rule author of D3o: a local Ollama model (e.g. gpt-oss:20b) or "
+                        "openrouter:<model> (e.g. openrouter:openai/gpt-oss-20b, needs OPENROUTER_API_KEY); repairs "
+                        "stay with the configured model")
     parser.add_argument("--rule-author-think", default="low", help="reasoning effort of the rule author (gpt-oss)")
     parser.add_argument("--build-devset", type=int, metavar="N", help="development set: N tasks per stratum")
     parser.add_argument("--first-answers", action="store_true",
@@ -122,9 +123,9 @@ def main(argv=None) -> int:
             from llm_ontology.repair.mock import ScriptedProvider, SCENARIO, scripted
             provider = ScriptedProvider(scripted(task.cases(), SCENARIO))
         elif args.rule_author:
-            from llm_ontology.repair.refactoring_task import OllamaChatProvider
-            provider = OllamaChatProvider(args.rule_author, context_window_tokens=config["context_window_tokens"],
-                                          seed=config["seed"], think=args.rule_author_think)
+            from llm_ontology.repair.refactoring_task import rule_author
+            provider = rule_author(args.rule_author, context_window_tokens=config["context_window_tokens"],
+                                   seed=config["seed"], think=args.rule_author_think)
         else:
             provider = OllamaLoopProvider(context_window_tokens=config["context_window_tokens"], seed=config["seed"])
         if root.exists() and (root / "loop_plan.json").exists():
@@ -198,9 +199,9 @@ def main(argv=None) -> int:
         if not args.rule_author:
             raise SystemExit("D3o needs --rule-author")
         if not args.mock:
-            from llm_ontology.repair.refactoring_task import OllamaChatProvider
-            authors["D3o"] = OllamaChatProvider(args.rule_author, context_window_tokens=config["context_window_tokens"],
-                                                seed=config["seed"], think=args.rule_author_think)
+            from llm_ontology.repair.refactoring_task import rule_author
+            authors["D3o"] = rule_author(args.rule_author, context_window_tokens=config["context_window_tokens"],
+                                         seed=config["seed"], think=args.rule_author_think)
         else:
             authors["D3o"] = provider
     loop = Loop(root, task, provider, d1=d1, pool=pool, max_new_tokens=config["max_new_tokens"][args.task],

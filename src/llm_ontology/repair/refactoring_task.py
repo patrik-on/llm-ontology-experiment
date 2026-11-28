@@ -230,3 +230,70 @@ class OllamaChatProvider:
                           perf_counter() - start, {"done_reason": out.get("done_reason"), "model": self.model,
                                                    "model_digest": self.digest, "think": self.think,
                                                    "thinking_chars": len(message.get("thinking") or "")})
+
+
+class OpenRouterProvider:
+    """Rule author through OpenRouter (``--rule-author openrouter:<model>``), e.g. openai/gpt-oss-20b.
+
+    The key is read from ``OPENROUTER_API_KEY`` and never written anywhere. The answer must follow the
+    JSON schema (``response_format``); ``provider.require_parameters`` routes only to providers that
+    support it. Same seed, temperature and token limit as the other analyses; ``think`` maps to the
+    reasoning effort of reasoning models (its tokens count toward the limit)."""
+
+    URL = "https://openrouter.ai/api/v1/chat/completions"
+
+    def __init__(self, model: str, *, seed: int, think: str | bool = "low", timeout: int = 600, retries: int = 4):
+        import os
+        self.model, self.seed, self.think, self.timeout, self.retries = model, seed, think, timeout, retries
+        self.key = os.environ.get("OPENROUTER_API_KEY")
+        if not self.key:
+            raise RuntimeError("Set OPENROUTER_API_KEY to use an OpenRouter rule author")
+        self.name = "openrouter:" + model
+
+    def _request(self, payload: dict) -> dict:
+        import time
+        import urllib.error
+        import urllib.request
+        last = None
+        for attempt in range(self.retries):
+            req = urllib.request.Request(self.URL, data=json.dumps(payload).encode(), headers={
+                "Content-Type": "application/json", "Authorization": "Bearer " + self.key,
+                "X-Title": "llm-ontology-experiment repair loop"})
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                    return json.loads(resp.read().decode())
+            except urllib.error.HTTPError as exc:  # 429 / 5xx: wait and retry; other codes are final
+                last = f"HTTP {exc.code}: {exc.read().decode(errors='replace')[:300]}"
+                if exc.code not in (408, 429, 500, 502, 503, 504):
+                    break
+            except (urllib.error.URLError, TimeoutError) as exc:
+                last = str(exc)[:300]
+            time.sleep(2 ** attempt * 5)
+        raise RuntimeError("OpenRouter request failed: " + str(last))
+
+    def generate(self, prompt: str, schema: dict, max_tokens: int, temperature: float = 0.0) -> Generation:
+        payload = {"model": self.model, "messages": [{"role": "user", "content": prompt}],
+                   "temperature": temperature, "top_p": 0.9, "seed": self.seed, "max_tokens": max_tokens,
+                   "response_format": {"type": "json_schema",
+                                       "json_schema": {"name": "analysis", "strict": False, "schema": schema}},
+                   "provider": {"require_parameters": True}, "usage": {"include": True}}
+        if self.think:
+            payload["reasoning"] = {"effort": self.think if isinstance(self.think, str) else "low"}
+        start = perf_counter()
+        out = self._request(payload)
+        choice = (out.get("choices") or [{}])[0]
+        message = choice.get("message") or {}
+        usage = out.get("usage") or {}
+        return Generation(message.get("content") or "", usage.get("prompt_tokens"), usage.get("completion_tokens"),
+                          perf_counter() - start,
+                          {"done_reason": choice.get("finish_reason"), "model": out.get("model", self.model),
+                           "provider": out.get("provider"), "id": out.get("id"), "cost": usage.get("cost"),
+                           "reasoning_tokens": (usage.get("completion_tokens_details") or {}).get("reasoning_tokens"),
+                           "think": self.think})
+
+
+def rule_author(spec: str, *, context_window_tokens: int, seed: int, think: str | bool = "low"):
+    """``openrouter:<model>`` -> OpenRouter, otherwise a local Ollama model."""
+    if spec.startswith("openrouter:"):
+        return OpenRouterProvider(spec.split(":", 1)[1], seed=seed, think=think)
+    return OllamaChatProvider(spec, context_window_tokens=context_window_tokens, seed=seed, think=think)
