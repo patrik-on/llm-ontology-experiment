@@ -77,7 +77,7 @@ def test_v1_base_is_reproducible_and_v2_has_docs(tmp_path):
     assert R.base_hash(v1) == V1_SHA
     assert any("must keep its name" in m for m in r1(NOT_EXTRACTED, v1))  # the misleading v1 message
     d2 = R.load_d1("refactoring", D1_V2)
-    assert set(d2["rule_docs"]) == {"R1", "R2"} and "lo:targetMethodInInput" in d2["facts_vocabulary"]
+    assert {"R1", "R2"} <= set(d2["rule_docs"]) and "lo:targetMethodInInput" in d2["facts_vocabulary"]
     assert "requested signature" in P.catalogue(d2)["rules"]["R1"]
 
 
@@ -132,7 +132,7 @@ def test_prompt_and_schema_per_catalogue():
     assert c1["anyOf"][0]["properties"]["must_hold"]["type"] == "string"
     assert c2["anyOf"][0]["properties"]["must_hold"]["maxItems"] == 2
     assert sorted(c2["anyOf"][0]["properties"]["must_hold"]["items"]["enum"]) == sorted(P.catalogue(d1, "c2")["conditions"])
-    assert c1["anyOf"][2]["properties"]["covered_by"]["properties"]["rule"]["enum"] == ["R1", "R2", "none"]
+    assert c1["anyOf"][2]["properties"]["covered_by"]["properties"]["rule"]["enum"] == [f"R{i}" for i in range(1, 10)] + ["none"]
     assert list(c1["anyOf"][2]["properties"])[:2] == ["decision", "covered_by"]  # cite first, then reason
     t1, t2 = P.prompt_section(d1, "c1"), P.prompt_section(d1, "c2")
     assert "target_method_missing_in_input" in t2 and "target_method_missing_in_input" not in t1
@@ -155,7 +155,7 @@ REPORT_R2 = "R2 Parameterize Variable: method run(int) must declare a new parame
     ({"reason": "R2 reports it", "covered_by": {"rule": "R1", "report": REPORT_R1}}, "uncited_rule_claim"),
     ({"reason": "R2 does not report this; no listed condition expresses it", "covered_by": {"rule": "none", "report": ""}}, ""),
     ({"reason": "no listed condition expresses the missing method", "covered_by": {"rule": "none", "report": ""}}, ""),
-    ({"reason": "covered", "covered_by": {"rule": "R7", "report": REPORT_R1}}, "unknown_target_rule"),
+    ({"reason": "covered", "covered_by": {"rule": "R77", "report": REPORT_R1}}, "unknown_target_rule"),
 ])
 def test_none_must_cite_the_report_it_relies_on(proposal, outcome):
     d1 = R.load_d1("refactoring", D1_V2)

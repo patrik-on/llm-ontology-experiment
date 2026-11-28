@@ -56,7 +56,7 @@ def test_general_rule_is_valid_and_flags_its_answer(env):
 
 @pytest.mark.parametrize("select, code", [
     (LOGGING_ONLY.replace("?p lo:name ?new", '?p lo:name "rate"'), "specific_name"),
-    (LOGGING_ONLY.replace("lo:hasParameter", "lo:callsMethod"), "unknown_fact"),
+    (LOGGING_ONLY.replace("lo:hasParameter", "lo:invokesMethod"), "unknown_fact"),
     ("PREFIX ex: <http://x/>\n" + LOGGING_ONLY, "bad_query"),
     (LOGGING_ONLY.replace("lo:display ?m", "<http://evil/p> ?m"), "bad_query"),
     ("SELECT ?m WHERE { ?x lo:display ?m }", "bad_query"),           # no $this

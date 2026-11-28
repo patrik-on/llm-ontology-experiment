@@ -169,9 +169,9 @@ def test_prompt_and_schema_list_exactly_the_accepted_values():
     schema = P.schema(d1)
     add, revise, none = schema["anyOf"]
     assert sorted(add["properties"]["must_hold"]["enum"]) == sorted(cat["conditions"])
-    assert revise["properties"]["target_rule"]["enum"] == ["R1", "R2"]
+    assert revise["properties"]["target_rule"]["enum"] == [f"R{i}" for i in range(1, 10)]
     assert none["required"] == ["decision", "covered_by", "reason"]
-    assert none["properties"]["covered_by"]["properties"]["rule"]["enum"] == ["R1", "R2", "none"]
+    assert none["properties"]["covered_by"]["properties"]["rule"]["enum"] == [f"R{i}" for i in range(1, 10)] + ["none"]
     text = P.prompt_section(d1)
     for value in [*cat["conditions"], *cat["exceptions"], *cat["rules"], *cat["relations"]]:
         assert value in text
