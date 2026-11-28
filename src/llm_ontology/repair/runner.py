@@ -77,6 +77,8 @@ def main(argv=None) -> int:
     parser.add_argument("--rule-author", metavar="MODEL", help="rule author of D3o: a local Ollama model (e.g. gpt-oss:20b) or "
                         "openrouter:<model> (e.g. openrouter:openai/gpt-oss-20b, needs OPENROUTER_API_KEY); repairs "
                         "stay with the configured model")
+    parser.add_argument("--d3-author", metavar="MODEL", help="rule author of D3 (default: the repair model); a local "
+                        "Ollama model such as gpt-oss:20b or openrouter:<model>")
     parser.add_argument("--rule-author-backend", default="local", choices=["local", "openrouter"],
                         help="where the rule author runs: local Ollama (default) or OpenRouter (OPENROUTER_API_KEY)")
     parser.add_argument("--rule-author-think", default="low", help="reasoning effort of the rule author (gpt-oss)")
@@ -182,6 +184,8 @@ def main(argv=None) -> int:
         plan["variants"] = args.variants.split(",")
     if args.rule_author:
         plan.update(rule_author=_author_spec(args), rule_author_think=args.rule_author_think)
+    if args.d3_author:
+        plan.update(d3_author=args.d3_author, rule_author_think=args.rule_author_think)
     plan["d2_acceptance"] = args.d2_acceptance
     if args.reuse_first_attempt:
         plan["first_attempt"] = "matrix onto_project answers of " + source.name
@@ -218,6 +222,13 @@ def main(argv=None) -> int:
                                          seed=config["seed"], think=args.rule_author_think)
         else:
             authors["D3o"] = provider
+    if "D3" in variants and args.d3_author:
+        if not args.mock:
+            from llm_ontology.repair.refactoring_task import rule_author
+            authors["D3"] = rule_author(args.d3_author, context_window_tokens=config["context_window_tokens"],
+                                        seed=config["seed"], think=args.rule_author_think)
+        else:
+            authors["D3"] = provider
     loop = Loop(root, task, provider, d1=d1, pool=pool, max_new_tokens=config["max_new_tokens"][args.task],
                 analysis_tokens=config["analysis_max_new_tokens"], catalogue=args.catalogue,
                 first_attempt_from=source if args.reuse_first_attempt else None,

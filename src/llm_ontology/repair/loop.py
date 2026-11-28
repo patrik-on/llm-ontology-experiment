@@ -35,7 +35,8 @@ from llm_ontology.repair.verify import Example
 
 VARIANTS = ("C", "D1", "D2")
 # D2: rules from the catalogue (c1/c2); D3: rules written entirely by the model (catalogue "free");
-# D3o: as D3, but the analysis and the rules come from another model (the rule author)
+# D3o: as D3, but the analysis and the rules come from another model (the rule author); D3 may also get its
+# own author (runner --d3-author), otherwise the repair model writes its rules
 ALL_VARIANTS = ("C", "D1", "D2", "D3", "D3o")
 RULE_VARIANTS = ("D2", "D3", "D3o")
 VARIANT_CATALOGUE = {"D3": "free", "D3o": "free"}  # D2 uses the run's catalogue
