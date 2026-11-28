@@ -191,3 +191,7 @@ $P $R --run-id $ID $A --dry-run
 nohup $P $R --run-id $ID $A > artifacts/evaluation/runs/$ID/run.log 2>&1 &
 $P $R --run-id $ID $A --freeze-d2 && $P $R --run-id $ID $A --report-only
 ```
+
+**Rule authors in the full run (2026-11-28):** D2 = qwen2.5-coder:7b (rule sentences), D3 = gpt-oss:20b locally
+(`--d3-author gpt-oss:20b`, its own SPARQL query), D3o = openai/gpt-6.2-sol via OpenRouter. Repairs stay with
+qwen2.5-coder:7b in every variant.
