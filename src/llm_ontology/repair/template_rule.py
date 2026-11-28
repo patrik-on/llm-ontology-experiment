@@ -1,4 +1,4 @@
-"""D2 rules from a fill-in template (catalogue ``template``, prompt ``d2-rule-sentence-v6``).
+"""D2 rules from a fill-in template (catalogue ``template``, prompt ``d2-rule-sentence-v7``).
 
 Not a catalogue of prepared conditions: the template is a small grammar. The model fills one or
 two sentences of the form
@@ -15,7 +15,7 @@ from __future__ import annotations
 from llm_ontology.repair import free_rule as F
 from llm_ontology.repair import rules as R
 
-PROMPT_VERSION = "d2-rule-sentence-v6"
+PROMPT_VERSION = "d2-rule-sentence-v7"  # v7: made-up example operations
 WHERE = {
     "requested method after": ("method", "lo:targetMethodAfter"),
     "source method after": ("method", "lo:sourceMethodAfter"),
@@ -91,16 +91,15 @@ def prompt_section(base: dict, rules_doc: dict[str, str]) -> str:
              "active rule already reports the error, answer none.",
              "- The message says how to fix it; it may use {?m} (the method) and {?name} (the name) and, for "
              "'must not exist' of a local variable or a use, {?line}.", "",
-             "Examples (they only show the form; write the rule for the operation of this task):",
-             "- Inline Variable: In source method after there must not exist a local variable with old name. -> "
-             '"Local variable {?name} is still declared in {?m} (line {?line}); inline it and remove it."',
-             "- Extract Variable: In requested method after there must exist a local variable with new name "
-             "initialised with the requested expression. -> \"Declare {?name} in {?m} with the requested "
-             "expression.\"",
-             "- Replace Variable With Attribute: In class after there must exist a field with new name.",
+             "Examples (made-up operations, they only show the form; never copy them, write the rule from "
+             "the error you made and the operation of this task):",
+             "- Made-up operation 'Drop Helper': In source method after there must not exist a call of a method "
+             "with old name. -> \"{?m} still calls {?name}; replace the call as the request says.\"",
+             "- Made-up operation 'Add Counter': In class after there must exist a field with new name. -> "
+             "\"Add the field {?name} to the class.\"",
              "Bad examples (do not do this):",
-             "- In class after there must not exist a field with old name, for Extract Variable (unrelated to the "
-             "operation; a correct answer may well have such a field).",
+             "- Copying an example or a rule of another operation instead of describing your own error.",
+             "- A sentence about something the request does not touch (a correct answer may well have it).",
              "- A rule that only repeats an active rule's report.", "",
              "Active rules (target_rule for revise):"]
     lines += [f"- {rid}: {doc}" for rid, doc in rules_doc.items()]

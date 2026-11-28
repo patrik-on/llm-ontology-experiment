@@ -175,7 +175,7 @@ Most remaining unflagged failures are invalid Java (no facts can be extracted). 
 ## D2 as rule sentences (2026-11-28)
 
 D2 no longer uses a catalogue. Qwen fills in one or two sentences "In <where> there must / must not be a <what>
-with <old|new name> [<extra>]" (`template_rule.py`, prompt `d2-rule-sentence-v6`); the code translates them into
+with <old|new name> [<extra>]" (`template_rule.py`, prompt `d2-rule-sentence-v7`, with made-up example operations); the code translates them into
 SPARQL/SHACL and the same checks as for D3 apply. Accepted rules of D2, D3 and D3o are used at once
 (`--rule-activation immediate`, default): the new rule checks the current answer and the next attempts of the same
 task ("Your own rule ..." in the feedback) and stays active for later tasks. Replay on the 20 failures: 10 rule
