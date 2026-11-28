@@ -54,8 +54,12 @@ def main(argv=None) -> int:
     parser.add_argument("--replay-d2-from", metavar="RUN_ID")
     parser.add_argument("--rules-d1", metavar="TTL", help="D1 base for the replay (default: the source run's v0); e.g. "
                         "configs/repair/rules_d1/refactoring.ttl")
-    parser.add_argument("--catalogue", default="c1", choices=["c1", "c2", "free"],
-                        help="D2 condition catalogue; free = the model writes the rule query itself")
+    parser.add_argument("--catalogue", default="template", choices=["c1", "c2", "free", "template"],
+                        help="how D2 writes rules: template = fills in rule sentences (default); c1/c2 = the old "
+                             "condition catalogues; free = its own query (as D3)")
+    parser.add_argument("--rule-activation", default="immediate", choices=["immediate", "next-task"],
+                        help="D2/D3/D3o: use an accepted rule at once, also in the next attempts of the same task "
+                             "(default), or only from the next task on")
     parser.add_argument("--source-run", metavar="RUN_ID", help="selection.json of this run instead of the "
                         "configured matrix run (e.g. a development set)")
     parser.add_argument("--operation", help="operation of the matrix tasks (default: the configured pilot "
@@ -183,6 +187,7 @@ def main(argv=None) -> int:
         plan["first_attempt"] = "matrix onto_project answers of " + source.name
     if args.feedback != FEEDBACK_VERSION:
         plan["feedback_version"] = args.feedback
+    plan["rule_activation"] = args.rule_activation
     if args.rules_d1 or args.catalogue != "c1":  # absent for the defaults, so earlier plans stay comparable
         plan.update(rules_d1=args.rules_d1 or config["rules_d1"][args.task], catalogue=args.catalogue)
     if args.dry_run:
@@ -217,7 +222,9 @@ def main(argv=None) -> int:
                 analysis_tokens=config["analysis_max_new_tokens"], catalogue=args.catalogue,
                 first_attempt_from=source if args.reuse_first_attempt else None,
                 repair_temperature=args.repair_temperature, feedback_style=args.feedback,
-                variants=variants, authors=authors, acceptance={"D2": args.d2_acceptance})
+                variants=variants, authors=authors, acceptance={"D2": args.d2_acceptance},
+                immediate_rules=[v for v in variants if v in ("D2", "D3", "D3o")]
+                if args.rule_activation == "immediate" else ())
     if args.freeze_d2:
         for name, state in loop.states.items():
             print(name, json.dumps(state.freeze()))

@@ -212,10 +212,12 @@ class Loop:
                  max_new_tokens: int, analysis_tokens: int, variants=VARIANTS, catalogue: str = P.DEFAULT_CATALOGUE,
                  first_attempt_from: Path | None = None, repair_temperature: float = 0.0,
                  feedback_style: str = FEEDBACK_VERSION, authors: dict | None = None,
-                 acceptance: dict | None = None):
+                 acceptance: dict | None = None, immediate_rules=()):
         self.root, self.task, self.provider = Path(root), task, provider
         self.authors = dict(authors or {})  # variant -> provider of its analysis (default: the repair model)
         self.acceptance = {**VARIANT_ACCEPTANCE, **(acceptance or {})}  # variant -> "formal" | "verified"
+        # variants whose accepted rule is used at once, also in the next attempts of the same task
+        self.immediate_rules = set(immediate_rules)
         # matrix run whose onto_project answers are reused as the shared first attempt (S@1 = that arm)
         self.first_attempt_from = Path(first_attempt_from) if first_attempt_from else None
         self.repair_temperature = repair_temperature  # repair attempts only; same for C, D1 and D2
@@ -309,9 +311,9 @@ class Loop:
                 version, base = "D1", self.d1
             elif variant in self.states:
                 number, base = self.states[variant].begin_task(cid, group)
-                version = f"D2 v{number}"
+                version = f"{variant} v{number}"
             shadow = self.d1 if variant == "C" else base
-            attempts, raw, diagnosis, status, feedback = [], raw1, None, "failed", ""
+            attempts, raw, diagnosis, status, feedback, own_rule = [], raw1, None, "failed", "", None
             keys: list[str] = []  # answer_key of each attempt, to mark repeated answers
             for k in range(1, MAX_ATTEMPTS + 1):
                 adir = vroot / f"attempt-{k}"
@@ -342,11 +344,27 @@ class Loop:
                     break
                 if diagnosis is None:
                     diagnosis = self._analyse(variant, case, group, prompt1, raw, check, reports, base, vroot)
+                    entry = self._last_entry if variant in self.states else None
+                    if variant in self.immediate_rules and entry and entry.get("decision") == "accepted":
+                        # the new rule checks this answer at once and every later attempt of this task
+                        base = shadow = self.states[variant].load_version(entry["version"])
+                        version = f"{variant} v{entry['version']} (incl. own rule {entry['rule']})"
+                        own_rule = {"rule": entry["rule"], "version": entry["version"],
+                                    "message": next((c.get("message") for r in base["rules"] if r["id"] == entry["rule"]
+                                                     for c in r["constraints"][-1:]), "")}
+                        reports = self._reports(case, check, base, adir / "own_rule")
+                        write_json(adir / "own_rule" / "own_rule.json", own_rule)
                 feedback = feedback_text(k, raw, check, reports, diagnosis, version, repeated_of, self.feedback_style)
+                if own_rule is not None:
+                    feedback = feedback.replace("\nFix the reported problems", f"\nYour own rule {own_rule['rule']}: "
+                                                f"{own_rule['message']}\nFix the reported problems", 1).replace(
+                        "\nWhat to do:", f"\nYour own rule {own_rule['rule']}: {own_rule['message']}\nWhat to do:", 1)
             write_json(vroot / "completion.json", {"status": status, "attempts": attempts, "base": version,
-                                                   "base_sha256": R.base_hash(base) if base else None})
+                                                   "base_sha256": R.base_hash(base) if base else None,
+                                                   "own_rule": own_rule})
 
     def _analyse(self, variant, case, group, prompt1, raw, check, reports, base, vroot) -> dict:
+        self._last_entry = None
         rules = variant in self.states
         catalogue = VARIANT_CATALOGUE.get(variant, self.catalogue)
         schema = d2_schema(base, catalogue) if rules else Diagnosis.model_json_schema()
@@ -379,6 +397,7 @@ class Loop:
                                        answer=check.source, reports=reports, catalogue=catalogue,
                                        acceptance=self.acceptance.get(variant, "verified"))
             write_json(vroot / "analysis" / "proposal.json", entry)
+            self._last_entry = entry
         return diagnosis
 
     def run(self, cases: list[dict]) -> None:

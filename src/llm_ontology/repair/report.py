@@ -141,8 +141,24 @@ def rule_summary(root: Path, variant: str) -> dict:
                       "recall": round(caught / checks["heldout_positives"], 3) if checks["heldout_positives"] else None,
                       "added_coverage": len(checks.get("added_coverage") or [])})
     adds = [e for e in proposals if (e.get("proposal") or {}).get("decision") in ("add", "revise")]
+    own = {"tasks": 0, "flagged_own_attempt": 0, "flagged_attempt_2": 0, "passed_after_flag": 0, "passed": 0}
+    for comp in root.glob(f"cases/*/{variant}/completion.json"):
+        c = read_json(comp)
+        if not c.get("own_rule"):
+            continue
+        rid, vroot = c["own_rule"]["rule"], comp.parent
+        own["tasks"] += 1
+        own["passed"] += c["status"] == "passed"
+        first = vroot / "attempt-1" / "own_rule" / "rules.json"
+        if first.exists() and any(f["rule"] == rid and f["severity"] == "Violation" for f in read_json(first)["findings"]):
+            own["flagged_own_attempt"] += 1
+        second = vroot / "attempt-2" / "rules.json"
+        if second.exists() and any(f["rule"] == rid and f["severity"] == "Violation"
+                                   for f in read_json(second)["findings"]):
+            own["flagged_attempt_2"] += 1
+            own["passed_after_flag"] += c["status"] == "passed"
     return {"proposals": len(proposals), "add_or_revise": len(adds), "by_decision": reasons,
-            "verified": rules, "accepted": sum(e["decision"] == "accepted" for e in proposals),
+            "verified": rules, "accepted": sum(e["decision"] == "accepted" for e in proposals), "own_rule": own,
             "final_version": max([0] + [e.get("version", 0) for e in proposals if e["decision"] == "accepted"]),
             "frozen": any(e["type"] == "freeze" for e in entries)}
 
@@ -193,6 +209,11 @@ def markdown(s: dict, plan: dict) -> str:
         lines.append(f"- {v}: rozborov {r['proposals']}, z toho add/revise {r['add_or_revise']}, overených na iných "
                      f"zadaniach {len(r['verified'])}, prijatých {r['accepted']}; konečná verzia v{r['final_version']}"
                      f"{', zmrazená' if r['frozen'] else ''}. Rozhodnutia: {json.dumps(r['by_decision'], ensure_ascii=False)}.")
+        o = r.get("own_rule") or {}
+        if o.get("tasks"):
+            lines.append(f"  - vlastné pravidlo v tej istej úlohe: {o['tasks']} úloh; zachytilo vlastnú chybnú odpoveď "
+                         f"{o['flagged_own_attempt']}, chybu v 2. pokuse {o['flagged_attempt_2']} (z toho potom "
+                         f"úspech {o['passed_after_flag']}); úloha nakoniec úspešná {o['passed']}")
         for q in r["verified"]:
             lines.append(f"  - `{q['task']}` → {q['rule']}: {q['decision']} {q['reason'] or ''}; zachytené {q['caught']}/"
                          f"{q['positives']} chybných, falošné hlásenia {q['false_positives']}, presnosť {q['precision']}, "
