@@ -249,6 +249,19 @@ class OpenRouterProvider:
         if not self.key:
             raise RuntimeError("Set OPENROUTER_API_KEY to use an OpenRouter rule author")
         self.name = "openrouter:" + model
+        self.supported = self._supported()
+
+    def _supported(self) -> set[str]:
+        """Parameters at least one endpoint of the model supports (reasoning models take no temperature
+        or top_p; sending them with require_parameters would leave no endpoint)."""
+        import urllib.request
+        url = "https://openrouter.ai/api/v1/models/" + self.model + "/endpoints"
+        try:
+            with urllib.request.urlopen(url, timeout=60) as resp:
+                endpoints = json.loads(resp.read().decode())["data"]["endpoints"]
+        except Exception:  # unknown: send only what every chat model accepts
+            return {"max_tokens", "response_format", "seed"}
+        return {p for e in endpoints for p in (e.get("supported_parameters") or [])}
 
     def _request(self, payload: dict) -> dict:
         import time
@@ -272,12 +285,14 @@ class OpenRouterProvider:
         raise RuntimeError("OpenRouter request failed: " + str(last))
 
     def generate(self, prompt: str, schema: dict, max_tokens: int, temperature: float = 0.0) -> Generation:
-        payload = {"model": self.model, "messages": [{"role": "user", "content": prompt}],
-                   "temperature": temperature, "top_p": 0.9, "seed": self.seed, "max_tokens": max_tokens,
+        payload = {"model": self.model, "messages": [{"role": "user", "content": prompt}], "max_tokens": max_tokens,
                    "response_format": {"type": "json_schema",
                                        "json_schema": {"name": "analysis", "strict": False, "schema": schema}},
                    "provider": {"require_parameters": True}, "usage": {"include": True}}
-        if self.think:
+        optional = {"temperature": temperature, "top_p": 0.9, "seed": self.seed}
+        dropped = sorted(k for k in optional if k not in self.supported)  # recorded: not settable for this model
+        payload.update({k: v for k, v in optional.items() if k in self.supported})
+        if self.think and "reasoning" in self.supported:
             payload["reasoning"] = {"effort": self.think if isinstance(self.think, str) else "low"}
         start = perf_counter()
         out = self._request(payload)
@@ -289,7 +304,7 @@ class OpenRouterProvider:
                           {"done_reason": choice.get("finish_reason"), "model": out.get("model", self.model),
                            "provider": out.get("provider"), "id": out.get("id"), "cost": usage.get("cost"),
                            "reasoning_tokens": (usage.get("completion_tokens_details") or {}).get("reasoning_tokens"),
-                           "think": self.think})
+                           "think": self.think, "not_supported_by_model": dropped})
 
 
 def rule_author(spec: str, *, context_window_tokens: int, seed: int, think: str | bool = "low"):
