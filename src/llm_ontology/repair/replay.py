@@ -73,7 +73,9 @@ def replay(source_root: Path, out_root: Path, task, provider, *, analysis_tokens
     pool = load_pool(pool_path) if pool_path.exists() else []
     cases = {c["id"]: c for c in task.cases()}
     plan = read_json(source_root / "loop_plan.json")
-    meta = {"source_run": source_root.name, "prompt_version": P.PROMPT_VERSION, "cases": plan["cases"],
+    from llm_ontology.repair import free_rule
+    version = free_rule.PROMPT_VERSION if catalogue == "free" else P.PROMPT_VERSION
+    meta = {"source_run": source_root.name, "prompt_version": version, "cases": plan["cases"],
             "analysis_tokens": analysis_tokens, "provider": getattr(provider, "name", "?")}
     if catalogue != P.DEFAULT_CATALOGUE or d1 is not None or development:  # absent = the first replay's plan
         meta.update(catalogue=catalogue, catalogue_sha256=R.sha(P.catalogue(d1 or read_json(
@@ -118,7 +120,8 @@ def replay(source_root: Path, out_root: Path, task, provider, *, analysis_tokens
             text = gen.text
             (out / "raw.txt").write_text(text, encoding="utf-8")
             write_json(out / "generation.json", {"prompt_sha256": sha(prompt), "prompt_tokens": gen.prompt_tokens,
-                                                 "output_tokens": gen.output_tokens, "seconds": gen.seconds})
+                                                 "output_tokens": gen.output_tokens, "seconds": gen.seconds,
+                                                 "meta": gen.meta})
         try:
             payload = json.loads(text)
         except ValueError:
