@@ -18,7 +18,7 @@ import re
 from rdflib import Graph, Literal, Namespace, RDF, URIRef
 
 LO = Namespace("https://w3id.org/llm-ontology/project#")
-FACTS_VERSION = "repair-facts-v2"  # v2: presence of the requested method in input and output
+FACTS_VERSION = "repair-facts-v3"  # v2: presence of the requested method in input and output
 
 # Fact names a rule may rely on. A proposal that needs anything else is deferred.
 VOCABULARY = frozenset({
@@ -37,7 +37,10 @@ VOCABULARY_V1 = VOCABULARY
 # and the method that held the old variable in the input as found in the output
 VOCABULARY_V2_ADDED = frozenset({"lo:requestedSignature", "lo:targetMethodInInput", "lo:targetSignatureInOutput",
                                  "lo:sourceMethodAfter"})
-VOCABULARY = VOCABULARY_V1 | VOCABULARY_V2_ADDED
+# v3: role facts for every operation (the request's old/new names, member names and kinds, method facts)
+VOCABULARY_V3_ADDED = frozenset({"lo:operation", "lo:oldType", "lo:kind", "lo:typeName", "lo:requestExpression",
+                                 "lo:expressionOccurrences"})
+VOCABULARY = VOCABULARY_V1 | VOCABULARY_V2_ADDED | VOCABULARY_V3_ADDED
 
 LOG_METHODS = frozenset({"debug", "info", "warn", "warning", "error", "trace", "fine", "finer", "finest",
                          "log", "verbose", "println", "print", "printf"})
@@ -251,6 +254,11 @@ class GenericRequest:
     param_types: tuple[str, ...] = ()
     signature_after: bool = True       # False: the request shows the signature before the change
     names: frozenset = frozenset()     # declarations the request changes (outside the scope check)
+    old_name: str | None = None        # role names of the request (v3): what disappears / is renamed ...
+    new_name: str | None = None        # ... and what appears
+    old_type: str | None = None
+    new_type: str | None = None
+    expression: str | None = None      # Extract Variable: the expression to extract
 
     @property
     def signature(self) -> str | None:
@@ -276,29 +284,45 @@ def parse_any_request(text: str) -> GenericRequest:
     op = first.split("\t", 1)[0].strip()
     body = first.split("\t", 1)[1] if "\t" in first else ""
     if op == "Rename Class":
-        old, new = [x.strip() for x in body.split(" renamed to ")]
-        return GenericRequest(op, None, names=frozenset({old.rsplit(".", 1)[-1], new.rsplit(".", 1)[-1]}))
+        old, new = [x.strip().rsplit(".", 1)[-1] for x in body.split(" renamed to ")]
+        return GenericRequest(op, None, names=frozenset({old, new}), old_name=old, new_name=new)
     if op == "Rename Method":
         left, right = body.split(" renamed to ")
         old, _ = _sig(left)
         new, types = _sig(right.rsplit(" in class ", 1)[0])
-        return GenericRequest(op, new, types, names=frozenset({old, new}))
+        return GenericRequest(op, new, types, names=frozenset({old, new}), old_name=old, new_name=new)
     if op == "Extract Method":
         left, right = body.split(" extracted from ")
         new, types = _sig(left)
         src, _ = _sig(right.rsplit(" in class ", 1)[0])
-        return GenericRequest(op, new, types, names=frozenset({new, src}))
+        return GenericRequest(op, new, types, names=frozenset({new, src}), new_name=new)
     if op == "Inline Method":
         left, right = body.split(" inlined to ")
         old, _ = _sig(left)
         dst, types = _sig(right.rsplit(" in class ", 1)[0])
-        return GenericRequest(op, dst, types, names=frozenset({old, dst}))
+        return GenericRequest(op, dst, types, names=frozenset({old, dst}), old_name=old)
     match = _IN_METHOD.match(first)
     if not match:
         raise ValueError("Unsupported request: " + first[:80])
     name, types = _sig(match["sig"])
+    var = body.split(" in method ", 1)[0]
+    old_name = new_name = old_type = new_type = None
+    if " to " in var:  # "a : T to b : U"
+        left, right = var.split(" to ", 1)
+        old_name, old_type = [x.strip() for x in left.split(" : ", 1)]
+        new_name, new_type = [x.strip() for x in right.split(" : ", 1)]
+    else:              # "x : T"
+        one, typ = [x.strip() for x in var.split(" : ", 1)]
+        if op == "Extract Variable":
+            new_name, new_type = one, typ
+        else:          # Inline Variable, Remove Parameter
+            old_name, old_type = one, typ
+    lines = text.strip().splitlines()
+    expression = next((ln.split(":", 1)[1].strip() for ln in lines[1:] if ln.startswith("Extract exactly")), None)
     # Remove Parameter shows the signature before the change; the others show it after
-    return GenericRequest(op, name, types, signature_after=op != "Remove Parameter", names=frozenset({name}))
+    return GenericRequest(op, name, types, signature_after=op != "Remove Parameter", names=frozenset({name}),
+                          old_name=old_name, new_name=new_name, old_type=old_type, new_type=new_type,
+                          expression=expression)
 
 
 def refactoring_graph(before: str, after: str, request: str, target_start: int) -> Graph:
@@ -345,6 +369,11 @@ def refactoring_graph(before: str, after: str, request: str, target_start: int) 
     req_uri = URIRef(f"{LO}request")
     g.add((req_uri, RDF.type, LO.RefactoringRequest))
     g.add((req_uri, RDF.type, LO.ParameterizeVariableRequest))
+    g.add((req_uri, LO.operation, lit("Parameterize Variable")))  # v3 role facts, as for the other operations
+    for side, unit in (("b", b), ("a", a)):
+        for i, node in enumerate(unit.members()):
+            g.add((ns(side, i), LO.name, lit(unit.name(node))))
+            g.add((ns(side, i), LO.kind, lit(_kind(node))))
     g.add((req_uri, LO.oldName, lit(req.old)))
     g.add((req_uri, LO.newName, lit(req.new)))
     g.add((req_uri, LO.newType, lit(req.new_type)))
@@ -478,6 +507,17 @@ def generic_graph(before: str, after: str, request: str, target_start: int) -> G
             g.add((uri, LO.hasCounterpart, after_nodes[_k(twin)]))
     req_uri = URIRef(f"{LO}request")
     g.add((req_uri, RDF.type, LO.RefactoringRequest))
+    g.add((req_uri, LO.operation, lit(req.operation)))
+    for pred, value in ((LO.oldName, req.old_name), (LO.newName, req.new_name), (LO.oldType, req.old_type),
+                        (LO.newType, req.new_type), (LO.requestExpression, _norm_code(req.expression))):
+        if value:
+            g.add((req_uri, pred, lit(value)))
+    for side, unit, nodes in (("b", b, None), ("a", a, after_nodes)):
+        for i, node in enumerate(unit.members()):
+            uri = ns(side, i)
+            g.add((uri, LO.name, lit(unit.name(node))))
+            g.add((uri, LO.kind, lit(_kind(node))))
+    target = None
     if req.method is not None:
         g.add((req_uri, LO.requestedSignature, lit(req.signature)))
         g.add((req_uri, LO.targetMethodInInput, lit(any(b.name(m) == req.method for m in b.methods()))))
@@ -491,4 +531,62 @@ def generic_graph(before: str, after: str, request: str, target_start: int) -> G
             g.add((req_uri, LO.targetMethodAfter, ma))
             g.add((ma, RDF.type, LO.Method))
             g.add((ma, LO.name, lit(req.method)))
+    # roles of the methods (v3): the method around the target line before and after, the requested method after
+    names = {n for n in (req.old_name, req.new_name) if n}
+    members_b = [_k(m) for m in b.members()]
+    if source is not None:
+        mb = ns("b", members_b.index(_k(source)))
+        g.add((req_uri, LO.targetMethodBefore, mb))
+        _method_facts(g, b, source, mb, names, req.expression)
+        source_after = after_members.get(b.key(source)) or next(
+            (m for m in a.methods() if a.name(m) in {b.name(source), req.new_name} and m.type == source.type), None)
+        if source_after is not None:
+            sa = after_nodes[_k(source_after)]
+            g.add((req_uri, LO.sourceMethodAfter, sa))
+            _method_facts(g, a, source_after, sa, names, req.expression)
+    if target is not None:
+        _method_facts(g, a, target, after_nodes[_k(target)], names, req.expression)
     return g
+
+
+def _kind(node) -> str:
+    return {"method_declaration": "method", "constructor_declaration": "constructor", "field_declaration": "field",
+            "class_declaration": "class", "interface_declaration": "interface", "enum_declaration": "enum"}.get(
+        node.type, node.type)
+
+
+def _norm_code(text: str | None) -> str | None:
+    return None if text is None else " ".join(text.split())
+
+
+def _method_facts(g: Graph, unit: "_Unit", method, uri: URIRef, names: set, expression: str | None) -> None:
+    """Parameters, locals, uses of the request's names and expression occurrences of one method (v3)."""
+    if (uri, LO.statementCount, None) in g:
+        return  # already described (source and target are the same method)
+    lit = Literal
+    g.add((uri, RDF.type, LO.Method))
+    g.add((uri, LO.name, lit(unit.name(method))))
+    g.add((uri, LO.statementCount, lit(unit.body_statements(method))))
+    for i, (pname, ptype) in enumerate(unit.params(method)):
+        p = URIRef(f"{uri}_p{i}")
+        g.add((uri, LO.hasParameter, p))
+        g.add((p, LO.name, lit(pname)))
+        g.add((p, LO.typeName, lit(_norm_type(ptype))))
+        g.add((p, LO.position, lit(i)))
+    for i, (lname, line, init, _) in enumerate(unit.locals(method)):
+        loc = URIRef(f"{uri}_l{i}")
+        g.add((uri, LO.declaresLocal, loc))
+        g.add((loc, LO.name, lit(lname)))
+        g.add((loc, LO.line, lit(line)))
+        g.add((loc, LO.initializer, lit(_norm_code(init))))
+    for i, node in enumerate(unit.identifier_uses(method, names) if names else []):
+        u = URIRef(f"{uri}_u{i}")
+        g.add((uri, LO.hasUse, u))
+        g.add((u, LO.name, lit(unit.text(node))))
+        g.add((u, LO.line, lit(node.start_point.row + 1)))
+        g.add((u, LO.resolvesKind, lit(_resolve(unit, method, node))))
+        g.add((u, LO.usageRole, lit(unit.role(node))))
+    if expression:
+        body = method.child_by_field_name("body")
+        text = _norm_code(unit.text(body)) if body is not None else ""
+        g.add((uri, LO.expressionOccurrences, lit(text.count(_norm_code(expression)))))

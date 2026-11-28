@@ -25,8 +25,17 @@ def _source(task, case, raw):
         return None
 
 
+def rule_quality(checks: dict) -> dict:
+    """Precision and recall of a candidate on the held-out examples (rows the rule itself flags)."""
+    pos, caught, fp = checks.get("heldout_positives", 0), len(checks.get("caught") or []), \
+        len(checks.get("new_false_positives") or [])
+    return {"positives": pos, "negatives": checks.get("heldout_negatives", 0), "caught": caught,
+            "false_positives": fp, "precision": round(caught / (caught + fp), 3) if caught + fp else None,
+            "recall": round(caught / pos, 3) if pos else None}
+
+
 def validate(payload, base: dict, answer: str | None, reports: list[str] | None = None,
-             catalogue: str = P.DEFAULT_CATALOGUE) -> dict:
+             catalogue: str = P.DEFAULT_CATALOGUE, trigger=None) -> dict:
     """Format validation only: schema model, catalogue values, evidence in the answer, and for
     ``none`` the cited report (``covered_by``) against the reports of this answer."""
     if not isinstance(payload, dict):
@@ -44,7 +53,7 @@ def validate(payload, base: dict, answer: str | None, reports: list[str] | None 
             return {"valid": False, "reason": exc.code, "detail": exc.detail, "decision": "none"}
         return {"valid": True, "reason": "", "decision": "none", **covered}
     try:
-        constraint, evidence = P.to_constraint(parsed, base, answer, catalogue)
+        constraint, evidence = P.to_constraint(parsed, base, answer, catalogue, trigger)
     except R.ProposalError as exc:
         return {"valid": False, "reason": exc.code, "detail": exc.detail, "decision": parsed.decision}
     return {"valid": True, "reason": "", "decision": parsed.decision, "evidence_check": evidence,
@@ -117,18 +126,22 @@ def replay(source_root: Path, out_root: Path, task, provider, *, analysis_tokens
         new = payload.get("rule_proposal") if isinstance(payload, dict) else None
         old_raw = sroot / "D2/analysis/raw.txt"
         old = json.loads(old_raw.read_text()).get("rule_proposal") if old_raw.exists() else None
-        result = validate(new, base, source, reports, catalogue)
+        try:
+            trigger = task.facts(case, source) if source else None
+        except Exception:
+            trigger = None
+        result = validate(new, base, source, reports, catalogue, trigger)
         info = None
         if result["valid"] and result["decision"] != "none":
             parsed = P.RuleProposal.model_validate(new)
-            candidate, rule, _ = P.apply(base, parsed, "replay:" + cid, source, catalogue)
-            trigger = task.facts(case, source) if source else None
+            candidate, rule, _ = P.apply(base, parsed, "replay:" + cid, source, catalogue, trigger)
             info = verify(decision="modify" if parsed.decision == "revise" else "add", candidate=candidate,
                           current=base, rule=rule, operation=P.operation_of(parsed, base, catalogue), trigger=trigger,
                           trigger_group=task.group(case), pool=pool)
             info = {"decision": info["decision"], "reason": info["reason"],
                     "added_coverage": info["checks"].get("added_coverage"),
-                    "new_false_positives": info["checks"].get("new_false_positives")}
+                    "new_false_positives": info["checks"].get("new_false_positives"),
+                    "quality": rule_quality(info["checks"])}
         row = {"case": cid, "status": check.status, "rule_reports": reports,
                "original": {"proposal": old, "decision": originals.get(cid, {}).get("decision"),
                             "reason": originals.get(cid, {}).get("reason")},

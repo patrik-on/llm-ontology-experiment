@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from llm_ontology.benchmarks.paired_tests import mcnemar_exact
-from llm_ontology.repair.loop import MAX_ATTEMPTS, VARIANTS, read_json, write_json
+from llm_ontology.repair.loop import ALL_VARIANTS, MAX_ATTEMPTS, RULE_VARIANTS, read_json, write_json
 
 
 def _calls(root: Path) -> list[dict]:
@@ -34,7 +34,7 @@ def pair(table: dict, a: str, b: str, key: str = f"S@{MAX_ATTEMPTS}") -> dict:
 def summarise(root: Path, table: dict, cases: list[dict], *, extrapolate_to: int = 100) -> dict:
     root = Path(root)
     calls = _calls(root)
-    variants = [v for v in VARIANTS if any(v in r for r in table.values())]
+    variants = [v for v in ALL_VARIANTS if any(v in r for r in table.values())]
     n = len(table)
     success = {v: {f"S@{k}": sum(r[v][f"S@{k}"] for r in table.values() if v in r) for k in range(1, MAX_ATTEMPTS + 1)}
                for v in variants}
@@ -102,7 +102,10 @@ def summarise(root: Path, table: dict, cases: list[dict], *, extrapolate_to: int
                          .get("structural_success")) != bool(table[cid][variants[0]]["S@1"])]
         matrix_check = {"compared": len(order), "differs": diff}
     summary = {"cases": n, "success": success, "status": {v: _status(table, v) for v in variants},
-               "pairs": [pair(table, "D1", "C"), pair(table, "D2", "D1")] if {"C", "D1", "D2"} <= set(variants) else [],
+               "pairs": [pair(table, a, b) for a, b in (("D1", "C"), ("D2", "D1"), ("D3", "D1"), ("D3o", "D1"),
+                                                         ("D3o", "D3"))
+                         if a in variants and b in variants],
+               "rule_variants": {v: rule_summary(root, v) for v in variants if v in RULE_VARIANTS},
                "costs": costs, "proposals": decisions, "accepted": accepted, "example": example,
                "d2_final_version": max([0] + [e.get("version", 0) for e in proposals if e["decision"] == "accepted"]),
                "d2_frozen": frozen, "by_operation": by_operation, "repeats": repeats, "matrix_check": matrix_check,
@@ -112,6 +115,33 @@ def summarise(root: Path, table: dict, cases: list[dict], *, extrapolate_to: int
     write_json(root / "loop_summary.json", summary)
     (root / "loop_report.md").write_text(markdown(summary, read_json(root / "loop_plan.json")), encoding="utf-8")
     return summary
+
+
+def rule_summary(root: Path, variant: str) -> dict:
+    """What the variant's analyses proposed and how good the formally valid rules were on held-out examples."""
+    ledger = root / f"rulebase_{variant.lower()}" / "ledger.jsonl"
+    entries = [json.loads(x) for x in ledger.read_text().splitlines()] if ledger.exists() else []
+    proposals = [e for e in entries if e["type"] == "proposal"]
+    reasons: dict[str, int] = {}
+    for e in proposals:
+        key = e["decision"] + (f":{e['reason']}" if e.get("reason") else "")
+        reasons[key] = reasons.get(key, 0) + 1
+    rules = []
+    for e in proposals:
+        checks = e.get("checks") or {}
+        if "heldout_positives" not in checks:
+            continue
+        caught, fp = len(checks.get("caught") or []), len(checks.get("new_false_positives") or [])
+        rules.append({"task": e["task"], "rule": e.get("rule"), "decision": e["decision"], "reason": e.get("reason"),
+                      "positives": checks["heldout_positives"], "caught": caught, "false_positives": fp,
+                      "precision": round(caught / (caught + fp), 3) if caught + fp else None,
+                      "recall": round(caught / checks["heldout_positives"], 3) if checks["heldout_positives"] else None,
+                      "added_coverage": len(checks.get("added_coverage") or [])})
+    adds = [e for e in proposals if (e.get("proposal") or {}).get("decision") in ("add", "revise")]
+    return {"proposals": len(proposals), "add_or_revise": len(adds), "by_decision": reasons,
+            "verified": rules, "accepted": sum(e["decision"] == "accepted" for e in proposals),
+            "final_version": max([0] + [e.get("version", 0) for e in proposals if e["decision"] == "accepted"]),
+            "frozen": any(e["type"] == "freeze" for e in entries)}
 
 
 def _status(table, v):
@@ -155,7 +185,16 @@ def markdown(s: dict, plan: dict) -> str:
     lines += ["", "Spoločný prvý pokus je v každom variante započítaný celý (vznikol raz na úlohu).", "",
               f"Odhad pre {s['extrapolation']['tasks']} úloh: {s['extrapolation']['calls']} volaní modelu (C, D1 a D2 spolu), "
               f"{s['extrapolation']['generation_hours']} h generovania.", "",
-              "## Čo pridala AI (D2)", "", f"Návrhy podľa rozhodnutia: {json.dumps(s['proposals'])}. "
+              "## Pravidlá od modelu (D2 katalóg, D3 a D3o vlastný dopyt)", ""]
+    for v, r in s.get("rule_variants", {}).items():
+        lines.append(f"- {v}: rozborov {r['proposals']}, z toho add/revise {r['add_or_revise']}, overených na iných "
+                     f"zadaniach {len(r['verified'])}, prijatých {r['accepted']}; konečná verzia v{r['final_version']}"
+                     f"{', zmrazená' if r['frozen'] else ''}. Rozhodnutia: {json.dumps(r['by_decision'], ensure_ascii=False)}.")
+        for q in r["verified"]:
+            lines.append(f"  - `{q['task']}` → {q['rule']}: {q['decision']} {q['reason'] or ''}; zachytené {q['caught']}/"
+                         f"{q['positives']} chybných, falošné hlásenia {q['false_positives']}, presnosť {q['precision']}, "
+                         f"pokrytie {q['recall']}, nové pokrytie {q['added_coverage']}")
+    lines += ["", "## Čo pridala AI (D2)", "", f"Návrhy podľa rozhodnutia: {json.dumps(s['proposals'])}. "
               f"Konečná verzia: v{s['d2_final_version']}; zmrazená: {'áno' if s['d2_frozen'] else 'nie'}.", ""]
     for a in s["accepted"]:
         lines.append(f"- úloha `{a['task']}` → pravidlo {a['rule']} (v{a['version']}): neskorších odlišných úloh "

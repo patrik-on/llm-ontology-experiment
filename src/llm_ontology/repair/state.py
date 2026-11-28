@@ -119,15 +119,15 @@ class RuleState:
                                  reason="missing_extraction" if parsed.missing_facts else "")
                 else:
                     current = self.load_version(self.latest)
-                    candidate, rule, found = P.apply(current, parsed, task, answer, catalogue)
+                    candidate, rule, found = P.apply(current, parsed, task, answer, catalogue, trigger)
                     result = verify(decision="modify" if parsed.decision == "revise" else "add",
                                     candidate=candidate, current=current, rule=rule,
                                     operation=P.operation_of(parsed, current, catalogue), trigger=trigger,
                                     trigger_group=group, pool=pool)
                     entry.update(rule=rule, evidence_check=found,
-                                 required_facts=next(c["required_facts"] for r in candidate["rules"]
-                                                     if r["id"] == rule for c in r["constraints"]
-                                                     if c.get("kind") == "template"), **result)
+                                 required_facts=next((c.get("required_facts") for r in candidate["rules"]
+                                                      if r["id"] == rule for c in r["constraints"]
+                                                      if c.get("kind") in ("template", "sparql")), None), **result)
                     if result["decision"] == "accepted":
                         number = self.latest + 1
                         _write_json(self.versions / f"v{number:04d}.json", candidate)

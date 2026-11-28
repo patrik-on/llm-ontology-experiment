@@ -109,6 +109,8 @@ def rule_ids(base: dict) -> dict[str, str]:
         for c in rule["constraints"]:
             if c["kind"] == "handwritten":
                 parts.append(base.get("rule_docs", {}).get(rule["id"]) or R.RULE_DOCS.get(rule["id"], "handwritten rule"))
+            elif c["kind"] == "sparql":
+                parts.append(f"rule added by the model for {c['applies_when']}: {c['message']}")
             else:
                 parts.append(f"added condition {c['must_hold']} (exception {c['exception']})")
         out[rule["id"]] = "; ".join(parts)
@@ -116,6 +118,10 @@ def rule_ids(base: dict) -> dict[str, str]:
 
 
 def catalogue(base: dict, catalogue: str = DEFAULT_CATALOGUE) -> dict:
+    if catalogue == "free":  # no conditions: the model writes the query itself
+        from llm_ontology.repair import free_rule as F
+        return {"version": F.PROMPT_VERSION, "catalogue": "free", "task": base["task"], "rules": rule_ids(base),
+                "facts": F.FACT_DOCS, "operations": F.OPERATIONS, "allowed_values": sorted(F.ALLOWED_VALUES)}
     conds = conditions(base["task"], catalogue)
     exceptions = sorted({x for c in conds.values() for x in c["exceptions"]})
     facts = sorted({f for c in conds.values() for f in c["facts"]} | {EXCEPTION_FACTS[e] for e in exceptions
@@ -129,6 +135,9 @@ def catalogue(base: dict, catalogue: str = DEFAULT_CATALOGUE) -> dict:
 
 def schema(base: dict, catalogue_version: str = DEFAULT_CATALOGUE) -> dict:
     """JSON schema of ``rule_proposal`` with exactly the enumerations of the catalogue."""
+    if catalogue_version == "free":
+        from llm_ontology.repair import free_rule as F
+        return F.schema(list(rule_ids(base)))
     cat = catalogue(base, catalogue_version)
     must_hold = {"type": "string", "enum": sorted(cat["conditions"])}
     if cat["max_conditions"] > 1:
@@ -159,6 +168,9 @@ def schema(base: dict, catalogue_version: str = DEFAULT_CATALOGUE) -> dict:
 
 def prompt_section(base: dict, catalogue_version: str = DEFAULT_CATALOGUE) -> str:
     """The template the model fills in, listing exactly the values the validator accepts."""
+    if catalogue_version == "free":
+        from llm_ontology.repair import free_rule as F
+        return F.prompt_section(base, rule_ids(base))
     cat = catalogue(base, catalogue_version)
     combine = cat["max_conditions"] > 1
     lines = ["### Rule proposal (rule_proposal)",
@@ -227,6 +239,7 @@ class RuleProposal(BaseModel):
     evidence: Evidence | None = None
     applies_when: str | None = None
     must_hold: str | list[str] | None = None
+    select: str | None = None  # catalogue "free": the model's own SPARQL SELECT
     except_when: str | None = None
     message: str = ""
 
@@ -267,8 +280,13 @@ def _conditions_of(p: RuleProposal, cat: dict) -> list[str]:
 
 
 def to_constraint(p: RuleProposal, base: dict, answer: str | None,
-                  catalogue_version: str = DEFAULT_CATALOGUE) -> tuple[dict, dict]:
+                  catalogue_version: str = DEFAULT_CATALOGUE, trigger=None) -> tuple[dict, dict]:
     """Validate an add/revise answer against the catalogue; returns (constraint, evidence check)."""
+    if catalogue_version == "free":
+        from llm_ontology.repair import free_rule as F
+        if p.decision == "revise" and p.target_rule not in rule_ids(base):
+            raise R.ProposalError("unknown_target_rule", str(p.target_rule))
+        return F.to_constraint(p, answer, check_evidence, trigger)
     cat = catalogue(base, catalogue_version)
     missing = [k for k in ("evidence", "applies_when", "must_hold", "except_when") if getattr(p, k) in (None, "", [])]
     if p.decision == "revise" and not p.target_rule:
@@ -331,11 +349,15 @@ def check_none(p: RuleProposal, base: dict, reports: list[str] | None) -> dict:
         if any(_norm(r).startswith(cited.rstrip(" .…")) for r in reports):
             raise R.ProposalError("covered_rule_mismatch", f"report of {first} cited as {rule}")
         raise R.ProposalError("covered_report_not_found", p.covered_by.report[:160])
-    if not cited.startswith(rule + " "):
+    if not cited.casefold().startswith(rule.casefold() + " "):
         cited = _norm(rule + " " + cited)
-    match = next((r for r in own if r == cited), None)
+    # "R1 The requested ...", "R1 the requested ..." and "The modifiers of ..." (for "R1 modifiers of ...")
+    # name the same report; anything else must be the report itself
+    folded = re.sub(r"^(\w+) the ", r"\1 ", cited.casefold()) if not cited.casefold().startswith(
+        rule.casefold() + " the requested") else cited.casefold()
+    match = next((r for r in own if r.casefold() == folded), None)
     if match is None and len(cited) >= 40:  # a report shortened at the end still names one declaration
-        match = next((r for r in own if r.startswith(cited.rstrip(" .…"))), None)
+        match = next((r for r in own if r.casefold().startswith(folded.rstrip(" .…"))), None)
     if match is None:
         body = cited.split(" ", 1)[-1]
         other = next((r for r in reports if _norm(r).split(" ", 1)[-1] == body), None)
@@ -346,11 +368,11 @@ def check_none(p: RuleProposal, base: dict, reports: list[str] | None) -> dict:
 
 
 def apply(base: dict, p: RuleProposal, proposal_id: str, answer: str | None,
-          catalogue_version: str = DEFAULT_CATALOGUE) -> tuple[dict, str, dict]:
+          catalogue_version: str = DEFAULT_CATALOGUE, trigger=None) -> tuple[dict, str, dict]:
     """New base with the proposal applied: (base, changed rule ID, evidence check). Pure."""
     if p.decision == "none":
         raise R.ProposalError("none", p.reason)
-    constraint, evidence = to_constraint(p, base, answer, catalogue_version)
+    constraint, evidence = to_constraint(p, base, answer, catalogue_version, trigger)
     new = copy.deepcopy(base)
     if p.decision == "add":
         taken = {r["id"] for r in new["rules"]}
@@ -358,9 +380,9 @@ def apply(base: dict, p: RuleProposal, proposal_id: str, answer: str | None,
         new["rules"].append({"id": rid, "origin": "D2:" + proposal_id, "constraints": [constraint]})
         return new, rid, evidence
     rule = next(r for r in new["rules"] if r["id"] == p.target_rule)
-    key = (constraint["template"], repr(constraint.get("parts")))
-    same = [k for k, c in enumerate(rule["constraints"]) if c["kind"] == "template"
-            and (c["template"], repr(c.get("parts"))) == key]
+    key = (constraint.get("template"), repr(constraint.get("parts")), constraint.get("select"))
+    same = [k for k, c in enumerate(rule["constraints"]) if c["kind"] in ("template", "sparql")
+            and (c.get("template"), repr(c.get("parts")), c.get("select")) == key]
     if same:
         rule["constraints"][same[0]] = constraint
     else:
@@ -370,5 +392,7 @@ def apply(base: dict, p: RuleProposal, proposal_id: str, answer: str | None,
 
 
 def operation_of(p: RuleProposal, base: dict, catalogue_version: str = DEFAULT_CATALOGUE) -> str:
+    if catalogue_version == "free":
+        return str(p.applies_when)
     cat = catalogue(base, catalogue_version)
     return cat["conditions"][_conditions_of(p, cat)[0]]["operation"]

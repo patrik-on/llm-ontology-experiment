@@ -58,6 +58,10 @@ def load_pool(path: Path) -> list[Example]:
     return out
 
 
+def _messages(graph: Graph, base: dict, shapes: Graph, rule: str) -> set[str]:
+    return {r["message"] for r in R.violations(R.findings(graph, base, shapes), rule)}
+
+
 def _flags(graph: Graph, base: dict, shapes: Graph, rule: str | None) -> bool:
     return bool(R.violations(R.findings(graph, base, shapes), rule))
 
@@ -85,6 +89,9 @@ def verify(*, decision: str, candidate: dict, current: dict, rule: str, operatio
     if trigger is not None:
         checks["trigger_flagged_before"] = _flags(trigger, current, cur_shapes, rule if decision == "modify" else None)
         checks["trigger_flagged_after"] = _flags(trigger, candidate, cand_shapes, rule)
+        if decision == "modify":  # a revision must report something about the trigger that the rule did not report
+            checks["trigger_new_reports"] = sorted(_messages(trigger, candidate, cand_shapes, rule)
+                                                   - _messages(trigger, current, cur_shapes, rule))
     if not positives or not negatives:
         return {"decision": "pending", "reason": "missing_examples", "checks": checks, "seconds": perf_counter() - start}
     cand = {e.id: _flags(e.graph(), candidate, cand_shapes, rule) for e in examples}
@@ -95,13 +102,14 @@ def verify(*, decision: str, candidate: dict, current: dict, rule: str, operatio
     added = [i for i in caught if not base_any[i]]
     regressions = [e.id for e in positives if prev_rule.get(e.id) and not cand[e.id]]
     checks.update(caught=caught, added_coverage=added, new_false_positives=new_false, regressions=regressions)
-    if trigger is not None and not checks["trigger_flagged_after"]:
-        reason = "does_not_flag_trigger"
+    if trigger is not None and (not checks["trigger_flagged_after"]
+                                or (decision == "modify" and not checks.get("trigger_new_reports"))):
+        reason = "does_not_flag_trigger"  # for a revision: the change adds no report on the trigger
     elif new_false:
         reason = "flags_correct_example"
     elif regressions:
         reason = "regression"
-    elif decision == "modify" and checks.get("trigger_flagged_before"):
+    elif decision == "modify" and checks.get("trigger_flagged_before") and not checks.get("trigger_new_reports"):
         reason = "trigger_already_flagged"
     elif not caught:
         reason = "no_heldout_catch"
