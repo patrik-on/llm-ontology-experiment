@@ -138,3 +138,10 @@ facts, no concrete names, valid message, runs within the time limit). The held-o
 stored as `verification` with precision and recall, but it decides nothing, so the model is not limited by
 it. The same now holds for D2 (`--d2-acceptance formal`, the default; `verified` restores the held-out check as
 acceptance criterion): D2 accepts every formally valid catalogue rule.
+
+**Rule author through OpenRouter (2026-11-28):** `--rule-author-backend openrouter --rule-author <model>` (or `--rule-author openrouter:<model>`; default backend `local` = Ollama), e.g.
+`openrouter:openai/gpt-oss-20b`) sends the D3o analysis prompt to OpenRouter instead of the local Ollama;
+the key comes from `OPENROUTER_API_KEY`. The answer must follow the same JSON schema (`response_format`,
+`provider.require_parameters`), with the same seed, temperature and token limit; `--rule-author-think` sets the
+reasoning effort. Each call stores the model, the serving provider, the cost and the reasoning tokens in
+`generation.json`. The prompt contains the task (open-source code) and the model's answer.
