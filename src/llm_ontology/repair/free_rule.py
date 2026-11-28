@@ -68,6 +68,7 @@ FACT_DOCS = {
     "lo:line": "line number (in the input for input nodes, in the output for output nodes)",
     "lo:statementCount": "number of statements of a method body",
     "lo:expressionOccurrences": "method: how often the request's expression occurs in its body",
+    "lo:callsMethod": "method: name of a method it calls in its body",
     "lo:Decl": "class of every member (class, field, method, constructor) of input and output",
     "lo:side": "member: \"before\" (input) or \"after\" (output)",
     "lo:kind": "member: \"class\", \"field\", \"method\", \"constructor\", \"interface\", \"enum\"",

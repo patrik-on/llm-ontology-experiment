@@ -39,7 +39,7 @@ VOCABULARY_V2_ADDED = frozenset({"lo:requestedSignature", "lo:targetMethodInInpu
                                  "lo:sourceMethodAfter"})
 # v3: role facts for every operation (the request's old/new names, member names and kinds, method facts)
 VOCABULARY_V3_ADDED = frozenset({"lo:operation", "lo:oldType", "lo:kind", "lo:typeName", "lo:requestExpression",
-                                 "lo:expressionOccurrences"})
+                                 "lo:expressionOccurrences", "lo:callsMethod"})
 VOCABULARY = VOCABULARY_V1 | VOCABULARY_V2_ADDED | VOCABULARY_V3_ADDED
 
 LOG_METHODS = frozenset({"debug", "info", "warn", "warning", "error", "trace", "fine", "finer", "finest",
@@ -586,7 +586,10 @@ def _method_facts(g: Graph, unit: "_Unit", method, uri: URIRef, names: set, expr
         g.add((u, LO.line, lit(node.start_point.row + 1)))
         g.add((u, LO.resolvesKind, lit(_resolve(unit, method, node))))
         g.add((u, LO.usageRole, lit(unit.role(node))))
+    body = method.child_by_field_name("body")
+    for name in sorted({unit.text(n.child_by_field_name("name")) for n in (unit.walk(body) if body is not None else [])
+                        if n.type == "method_invocation" and n.child_by_field_name("name") is not None}):
+        g.add((uri, LO.callsMethod, lit(name)))
     if expression:
-        body = method.child_by_field_name("body")
         text = _norm_code(unit.text(body)) if body is not None else ""
         g.add((uri, LO.expressionOccurrences, lit(text.count(_norm_code(expression)))))

@@ -145,3 +145,29 @@ the key comes from `OPENROUTER_API_KEY`. The answer must follow the same JSON sc
 `provider.require_parameters`), with the same seed, temperature and token limit; `--rule-author-think` sets the
 reasoning effort. Each call stores the model, the serving provider, the cost and the reasoning tokens in
 `generation.json`. The prompt contains the task (open-source code) and the model's answer.
+
+## D1 v3: rules R3–R9 derived from the matrix errors (2026-11-28)
+
+`configs/repair/rules_d1/refactoring.ttl` now holds R1–R9 (facts `repair-facts-v3`, plus `lo:callsMethod`). R3–R9
+cover the operations that had only R1 so far. They were derived from the errors of the stored matrix outputs (all
+8 arms of `refactoring-matrix-20261121`) and from the definitions of the refactorings, drafted with an AI
+assistant (Claude) and reviewed by the author. Because the rules come from the errors of the same tasks, the run
+measures how much targeted feedback on known error types helps repair; it is not evidence that the rules
+generalise to new projects. Suggested sentence for the methodology: "The handwritten rule base D1 was drafted by
+the author with the help of a language model (Claude) from the errors observed in the matrix outputs and from the
+definitions of the refactorings, reviewed, and frozen before the experiment."
+
+Flags on the 732 stored matrix outputs (bad = final evaluator rejects, ok = accepts) and on the 95 references:
+
+| Rule | Operation | bad flagged | ok flagged | references flagged |
+|---|---|---:|---:|---:|
+| R3 | Extract Variable | 30 / 46 | 0 | 0 |
+| R4 | Inline Variable | 23 / 44 | 0 | 0 |
+| R5 | Rename Variable / Rename Parameter | 2 / 10, 1 / 7 | 0 | 0 |
+| R6 | Remove Parameter | 6 / 17 | 0 | 0 |
+| R7 | Replace Variable With Attribute | 27 / 48 | 0 | 0 |
+| R8 | Extract Method | 27 / 46 | 3 | 1 |
+| R9 | Rename Method | 5 / 14 | 0 | 0 |
+
+Most remaining unflagged failures are invalid Java (no facts can be extracted). New run ID:
+`repair-full-v3-20261128` (the D1 hash changed).

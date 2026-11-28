@@ -1,7 +1,17 @@
 # D1 base v2 for the repair loop: refactoring.ttl (v1) with R1_TargetMethodPresent replaced by two
 # constraints that state whether the requested method was in the supplied input (facts
 # lo:targetMethodInInput, lo:targetSignatureInOutput, lo:requestedSignature; java_facts v2).
-# facts: repair-facts-v2
+# facts: repair-facts-v3
+# D1 v3 (2026-11-28): R3-R9 for the other operations of the matrix, derived from the errors in the
+# matrix outputs (refactoring-matrix-20261121, all arms) and from the definitions of the refactorings;
+# drafted with an AI assistant (Claude) and reviewed by the author. R1 and R2 are unchanged.
+# doc R3: Extract Variable: the requested method declares the new local variable, initialised with exactly the requested expression
+# doc R4: Inline Variable: the inlined local variable is no longer declared in the method
+# doc R5: Rename Variable / Rename Parameter: the old name is no longer declared and the new name is
+# doc R6: Remove Parameter: the requested method no longer declares the removed parameter
+# doc R7: Replace Variable With Attribute: a field with the new name exists and the local variable is gone
+# doc R8: Extract Method: the source method calls the extracted method
+# doc R9: Rename Method: the old method name is gone and the new one is declared
 # R2 is unchanged. Shared by D1 and D2 (and the shadow reports of C).
 # doc R1: nothing outside the requested change is lost, modifiers (e.g. public) stay unchanged, and the requested method is declared in the output with the requested signature (if the input does not contain it, the output has to declare it)
 # doc R2: Parameterize Variable: the target method declares the new parameter, the old local variable is gone, and each paired use of the old variable refers to the new parameter
@@ -121,3 +131,129 @@ los:R2_Undecided a sh:NodeShape ;
       }""" ;
   ] .
 
+# R3 – Extract Variable
+los:R3_ExtractVariable a sh:NodeShape ;
+  sh:targetClass lo:RefactoringRequest ;
+  sh:sparql [
+    a sh:SPARQLConstraint ; sh:prefixes los: ; sh:severity sh:Violation ;
+    sh:message "R3 Extract Variable: {?m} must declare a new local variable '{?new}' initialised with the requested expression; your output declares none." ;
+    sh:select """
+      SELECT $this ?m ?new WHERE {
+        $this lo:operation "Extract Variable" ; lo:newName ?new ; lo:targetMethodAfter ?ma .
+        ?ma lo:display ?m .
+        FILTER NOT EXISTS { ?ma lo:declaresLocal ?l . ?l lo:name ?new }
+      }""" ;
+  ] ;
+  sh:sparql [
+    a sh:SPARQLConstraint ; sh:prefixes los: ; sh:severity sh:Violation ;
+    sh:message "R3 Extract Variable: the local variable '{?new}' in {?m} (output line {?line}) is initialised with '{?init}', but the request asks to extract exactly '{?expr}'." ;
+    sh:select """
+      SELECT $this ?m ?new ?line ?init ?expr WHERE {
+        $this lo:operation "Extract Variable" ; lo:newName ?new ; lo:requestExpression ?expr ; lo:targetMethodAfter ?ma .
+        ?ma lo:display ?m ; lo:declaresLocal ?l . ?l lo:name ?new ; lo:line ?line ; lo:initializer ?init .
+        FILTER (?init != ?expr)
+      }""" ;
+  ] .
+
+# R4 – Inline Variable
+los:R4_InlineVariable a sh:NodeShape ;
+  sh:targetClass lo:RefactoringRequest ;
+  sh:sparql [
+    a sh:SPARQLConstraint ; sh:prefixes los: ; sh:severity sh:Violation ;
+    sh:message "R4 Inline Variable: local variable '{?old}' is still declared in {?m} (output line {?line}); replace its uses by its value and remove the declaration." ;
+    sh:select """
+      SELECT $this ?m ?old ?line WHERE {
+        $this lo:operation "Inline Variable" ; lo:oldName ?old ; lo:sourceMethodAfter ?ma .
+        ?ma lo:display ?m ; lo:declaresLocal ?l . ?l lo:name ?old ; lo:line ?line .
+      }""" ;
+  ] .
+
+# R5 – Rename Variable / Rename Parameter
+los:R5_Rename a sh:NodeShape ;
+  sh:targetClass lo:RefactoringRequest ;
+  sh:sparql [
+    a sh:SPARQLConstraint ; sh:prefixes los: ; sh:severity sh:Violation ;
+    sh:message "R5 Rename Variable: {?m} still declares the local variable '{?old}' (output line {?line}); rename it to '{?new}' and update its uses." ;
+    sh:select """
+      SELECT $this ?m ?old ?new ?line WHERE {
+        $this lo:operation "Rename Variable" ; lo:oldName ?old ; lo:newName ?new ; lo:targetMethodAfter ?ma .
+        ?ma lo:display ?m ; lo:declaresLocal ?l . ?l lo:name ?old ; lo:line ?line .
+        FILTER NOT EXISTS { ?ma lo:declaresLocal ?n . ?n lo:name ?new }
+      }""" ;
+  ] ;
+  sh:sparql [
+    a sh:SPARQLConstraint ; sh:prefixes los: ; sh:severity sh:Violation ;
+    sh:message "R5 Rename Parameter: {?m} must declare the parameter '{?new}' instead of '{?old}'; your output has parameters ({?params})." ;
+    sh:select """
+      SELECT $this ?m ?old ?new ?params WHERE {
+        $this lo:operation "Rename Parameter" ; lo:oldName ?old ; lo:newName ?new ; lo:targetMethodAfter ?ma .
+        ?ma lo:display ?m .
+        FILTER NOT EXISTS { ?ma lo:hasParameter ?p . ?p lo:name ?new }
+        OPTIONAL { SELECT ?ma (GROUP_CONCAT(?pn; separator=", ") AS ?ps) WHERE {
+                     ?ma lo:hasParameter ?p2 . ?p2 lo:name ?pn } GROUP BY ?ma }
+        BIND (COALESCE(?ps, "none") AS ?params)
+      }""" ;
+  ] .
+
+# R6 – Remove Parameter
+los:R6_RemoveParameter a sh:NodeShape ;
+  sh:targetClass lo:RefactoringRequest ;
+  sh:sparql [
+    a sh:SPARQLConstraint ; sh:prefixes los: ; sh:severity sh:Violation ;
+    sh:message "R6 Remove Parameter: {?m} still declares the parameter '{?old}'; remove it from the signature and from its uses." ;
+    sh:select """
+      SELECT $this ?m ?old WHERE {
+        $this lo:operation "Remove Parameter" ; lo:oldName ?old ; lo:targetMethodAfter ?ma .
+        ?ma lo:display ?m ; lo:hasParameter ?p . ?p lo:name ?old .
+      }""" ;
+  ] .
+
+# R7 – Replace Variable With Attribute
+los:R7_ReplaceVariableWithAttribute a sh:NodeShape ;
+  sh:targetClass lo:RefactoringRequest ;
+  sh:sparql [
+    a sh:SPARQLConstraint ; sh:prefixes los: ; sh:severity sh:Violation ;
+    sh:message "R7 Replace Variable With Attribute: your output declares no field '{?new}'; declare it and use it instead of the local variable '{?old}'." ;
+    sh:select """
+      SELECT $this ?old ?new WHERE {
+        $this lo:operation "Replace Variable With Attribute" ; lo:oldName ?old ; lo:newName ?new .
+        FILTER NOT EXISTS { ?f a lo:Decl ; lo:side "after" ; lo:kind "field" ; lo:name ?new }
+      }""" ;
+  ] ;
+  sh:sparql [
+    a sh:SPARQLConstraint ; sh:prefixes los: ; sh:severity sh:Violation ;
+    sh:message "R7 Replace Variable With Attribute: local variable '{?old}' is still declared in {?m} (output line {?line}); use the field '{?new}' instead." ;
+    sh:select """
+      SELECT $this ?m ?old ?new ?line WHERE {
+        $this lo:operation "Replace Variable With Attribute" ; lo:oldName ?old ; lo:newName ?new ; lo:sourceMethodAfter ?ma .
+        ?ma lo:display ?m ; lo:declaresLocal ?l . ?l lo:name ?old ; lo:line ?line .
+      }""" ;
+  ] .
+
+# R8 – Extract Method
+los:R8_ExtractMethod a sh:NodeShape ;
+  sh:targetClass lo:RefactoringRequest ;
+  sh:sparql [
+    a sh:SPARQLConstraint ; sh:prefixes los: ; sh:severity sh:Violation ;
+    sh:message "R8 Extract Method: {?m} does not call the extracted method {?sig}; replace the extracted statements by a call to it." ;
+    sh:select """
+      SELECT $this ?m ?sig WHERE {
+        $this lo:operation "Extract Method" ; lo:newName ?new ; lo:requestedSignature ?sig ; lo:sourceMethodAfter ?sa .
+        ?sa lo:display ?m .
+        FILTER NOT EXISTS { ?sa lo:callsMethod ?new }
+      }""" ;
+  ] .
+
+# R9 – Rename Method
+los:R9_RenameMethod a sh:NodeShape ;
+  sh:targetClass lo:RefactoringRequest ;
+  sh:sparql [
+    a sh:SPARQLConstraint ; sh:prefixes los: ; sh:severity sh:Violation ;
+    sh:message "R9 Rename Method: your output still declares the method '{?old}'; rename it to '{?new}'." ;
+    sh:select """
+      SELECT $this ?old ?new WHERE {
+        $this lo:operation "Rename Method" ; lo:oldName ?old ; lo:newName ?new .
+        ?d a lo:Decl ; lo:side "after" ; lo:kind "method" ; lo:name ?old .
+        FILTER NOT EXISTS { ?e a lo:Decl ; lo:side "after" ; lo:kind "method" ; lo:name ?new }
+      }""" ;
+  ] .
