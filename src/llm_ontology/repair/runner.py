@@ -61,6 +61,8 @@ def main(argv=None) -> int:
                         help="sampling temperature of repair attempts 2-3 (attempt 1 and analyses stay at 0)")
     parser.add_argument("--variants", default="C,D1,D2", help="comma separated: C, D1, D2 (catalogue rules), D3 (rules "
                         "written by the model), D3o (as D3, analysis and rules by --rule-author)")
+    parser.add_argument("--d2-acceptance", default="formal", choices=["formal", "verified"],
+                        help="D2: accept every formally valid rule (default) or only after the held-out check")
     parser.add_argument("--rule-author", metavar="MODEL", help="rule author of D3o (e.g. gpt-oss:20b); repairs stay "
                         "with the configured model")
     parser.add_argument("--rule-author-think", default="low", help="reasoning effort of the rule author (gpt-oss)")
@@ -166,6 +168,7 @@ def main(argv=None) -> int:
         plan["variants"] = args.variants.split(",")
     if args.rule_author:
         plan.update(rule_author=args.rule_author, rule_author_think=args.rule_author_think)
+    plan["d2_acceptance"] = args.d2_acceptance
     if args.reuse_first_attempt:
         plan["first_attempt"] = "matrix onto_project answers of " + source.name
     if args.feedback != FEEDBACK_VERSION:
@@ -204,7 +207,7 @@ def main(argv=None) -> int:
                 analysis_tokens=config["analysis_max_new_tokens"], catalogue=args.catalogue,
                 first_attempt_from=source if args.reuse_first_attempt else None,
                 repair_temperature=args.repair_temperature, feedback_style=args.feedback,
-                variants=variants, authors=authors)
+                variants=variants, authors=authors, acceptance={"D2": args.d2_acceptance})
     if args.freeze_d2:
         for name, state in loop.states.items():
             print(name, json.dumps(state.freeze()))

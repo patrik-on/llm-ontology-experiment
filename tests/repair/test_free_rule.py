@@ -128,3 +128,21 @@ def test_revision_must_add_a_report_on_its_trigger(env, tmp_path):
                           evidence={}, trigger=trigger, pool=load_pool(FIX / "dev_pool.json"), answer=case["bad"],
                           reports=[], catalogue="free")
     assert (entry["decision"], entry["reason"]) == ("rejected", "does_not_flag_trigger"), entry
+
+
+def test_formal_acceptance_takes_every_valid_rule(env, tmp_path):
+    """D3/D3o: a formally valid rule is accepted even if the held-out check would reject it."""
+    task, case, d1, trigger = env
+    state = RuleState(tmp_path / "d3", d1)
+    state.begin_task("t", "g2")
+    entry = state.propose(task="t", group="g2", proposal=proposal(), evidence={}, trigger=trigger,
+                          pool=load_pool(FIX / "dev_pool.json"), answer=case["bad"], reports=[], catalogue="free",
+                          acceptance="formal")
+    assert (entry["decision"], entry["version"], entry["acceptance"]) == ("accepted", 1, "formal")
+    assert entry["verification"] == {"decision": "rejected", "reason": "flags_correct_example"}
+    bad = RuleState(tmp_path / "d3b", d1)
+    bad.begin_task("t", "g2")
+    entry = bad.propose(task="t", group="g2", proposal=proposal(LOGGING_ONLY.replace("?new .", '"rate" .', 1)),
+                        evidence={}, trigger=trigger, pool=[], answer=case["bad"], reports=[], catalogue="free",
+                        acceptance="formal")
+    assert (entry["decision"], entry["reason"]) == ("rejected", "specific_name")  # formal checks still apply
