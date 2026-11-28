@@ -10,6 +10,7 @@ from llm_ontology.repair.refactoring_task import OllamaChatProvider, OpenRouterP
 
 def test_needs_a_key(monkeypatch):
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.setattr(OpenRouterProvider, "_supported", lambda self: set())
     with pytest.raises(RuntimeError, match="OPENROUTER_API_KEY"):
         OpenRouterProvider("openai/gpt-oss-20b", seed=42)
 
@@ -26,6 +27,8 @@ def test_request_and_answer(monkeypatch):
                           "completion_tokens_details": {"reasoning_tokens": 2}}}
 
     monkeypatch.setattr(OpenRouterProvider, "_request", fake)
+    monkeypatch.setattr(OpenRouterProvider, "_supported", lambda self: {"max_tokens", "response_format", "seed",
+                                                                       "temperature", "top_p", "reasoning"})
     provider = rule_author("openrouter:openai/gpt-oss-20b", context_window_tokens=32768, seed=42)
     assert isinstance(provider, OpenRouterProvider) and provider.name == "openrouter:openai/gpt-oss-20b"
     schema = {"type": "object", "properties": {"location": {"type": "string"}}}
@@ -36,6 +39,19 @@ def test_request_and_answer(monkeypatch):
     assert sent["seed"] == 42 and sent["temperature"] == 0.0 and sent["provider"] == {"require_parameters": True}
     assert sent["reasoning"] == {"effort": "low"}
     assert "test-key" not in json.dumps(gen.meta)
+
+
+def test_unsupported_parameters_are_not_sent(monkeypatch):
+    """Reasoning models (e.g. openai/gpt-6.2-sol) take no temperature/top_p; sending them leaves no endpoint."""
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    sent = {}
+    monkeypatch.setattr(OpenRouterProvider, "_supported", lambda self: {"max_tokens", "response_format", "seed",
+                                                                       "reasoning", "structured_outputs"})
+    monkeypatch.setattr(OpenRouterProvider, "_request", lambda self, payload: sent.update(payload) or {
+        "choices": [{"finish_reason": "stop", "message": {"content": "{}"}}], "usage": {}})
+    gen = OpenRouterProvider("openai/gpt-6.2-sol", seed=42).generate("p", {"type": "object"}, 1024)
+    assert "temperature" not in sent and "top_p" not in sent and sent["seed"] == 42
+    assert gen.meta["not_supported_by_model"] == ["temperature", "top_p"]
 
 
 def test_local_author_stays_ollama(monkeypatch):
