@@ -195,3 +195,17 @@ $P $R --run-id $ID $A --freeze-d2 && $P $R --run-id $ID $A --report-only
 **Rule authors in the full run (2026-11-28):** D2 = qwen2.5-coder:7b (rule sentences), D3 = gpt-oss:20b locally
 (`--d3-author gpt-oss:20b`, its own SPARQL query), D3o = openai/gpt-6.2-sol via OpenRouter. Repairs stay with
 qwen2.5-coder:7b in every variant.
+
+**Newer repair model (2026-11-30):** the full run with Qwen2.5-Coder-7B showed that the repair model mostly
+resends the same answer whatever the feedback. A second run keeps everything (first attempts from the matrix,
+variants, D1, rule authors of D3/D3o, settings) and changes only the repair model: `--repair-model qwen3.5:9b`
+(local Ollama via `/api/chat`; it also writes the C/D1/D2 analyses and the D2 rules). Because the first model did
+not react to feedback, this run also lets the new model think (`--repair-think`, 8192 extra tokens per call for the
+thinking, added to the context) and samples at the temperature Qwen recommends for coding with thinking
+(`--repair-model-temperature 0.6`, top_p 0.95, top_k 20) for every call of the repair model. The run is therefore
+not exactly reproducible. New run ID:
+
+```bash
+ID=repair-full-q35-20261130
+A="--operation all-structural --reuse-first-attempt --variants C,D1,D2,D3,D3o --repair-model qwen3.5:9b --repair-think --repair-model-temperature 0.6 --d3-author gpt-oss:20b --rule-author openai/gpt-6.2-sol --rule-author-backend openrouter --rule-author-think low"
+```
