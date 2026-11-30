@@ -183,12 +183,27 @@ def check_query(select: str, applies_when: str) -> dict:
     return {"select": wrapped, "vars": [n for n in names if n != "this"]}
 
 
+# Concrete code in a message: a quoted fragment, a camelCase identifier or a call such as foo(...). Names must
+# come from message variables ({?name}), or the message misleads on every other task (it was found to say
+# 'in' / 'new FileInputStream(fileName)' from the task where the rule was written).
+QUOTED = re.compile(r"'([^']+)'|\"([^\"]+)\"|`([^`]+)`")
+CODE_TOKEN = re.compile(r"\b[a-z]+[A-Z]\w*\b|\b[A-Za-z_]\w*\(")
+
+
 def check_message(message: str, variables: list[str]) -> str:
     message = message.strip()
     used = set(re.findall(r"\{\?(\w+)\}", message))
     if not message or "\n" in message or len(message) > R.MAX_MESSAGE or used - set(variables) \
             or re.search(r"[{}]", re.sub(r"\{\?\w+\}", "", message)):
         raise R.ProposalError("bad_message", message[:80])
+    plain = re.sub(r"\{\?\w+\}", "", message)
+    for parts in QUOTED.findall(plain):
+        value = next(p for p in parts if p).strip()
+        if value and value not in ALLOWED_VALUES:
+            raise R.ProposalError("specific_name", "message: " + value[:70])
+    token = CODE_TOKEN.search(plain)
+    if token:
+        raise R.ProposalError("specific_name", "message: " + token.group(0)[:70])
     return message
 
 
