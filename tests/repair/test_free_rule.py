@@ -146,3 +146,24 @@ def test_formal_acceptance_takes_every_valid_rule(env, tmp_path):
                         evidence={}, trigger=trigger, pool=[], answer=case["bad"], reports=[], catalogue="free",
                         acceptance="formal")
     assert (entry["decision"], entry["reason"]) == ("rejected", "specific_name")  # formal checks still apply
+
+
+@pytest.mark.parametrize("message", [
+    "Add a new local variable 'in' initialized with the requested expression 'new FileInputStream(fileName)'.",
+    "Declare the field containersStateDir in the class.",
+    "Call getName( from {?m}.",
+    'Remove "file" from {?m}.',
+])
+def test_message_with_concrete_code_is_rejected(message):
+    with pytest.raises(R.ProposalError) as err:
+        F.check_message(message, ["m", "name0"])
+    assert err.value.code == "specific_name"
+
+
+@pytest.mark.parametrize("message", [
+    "Declare {?name0} in {?m} with the requested expression.",
+    "Local variable {?name0} is still declared in {?m}; inline it and remove it.",
+    "Keep the modifier 'public' of {?m}.",
+])
+def test_general_message_is_accepted(message):
+    assert F.check_message(message, ["m", "name0"]) == message
