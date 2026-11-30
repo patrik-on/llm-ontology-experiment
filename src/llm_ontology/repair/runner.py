@@ -40,6 +40,19 @@ def _author_spec(args) -> str:
     return "openrouter:" + args.rule_author
 
 
+def _repair_provider(args, config):
+    """The repair model: the frozen matrix model (default) or another local Ollama model (--repair-model)."""
+    if args.repair_model:
+        from llm_ontology.repair.refactoring_task import OllamaChatProvider
+        sampling = {"temperature": args.repair_model_temperature, "top_p": 0.95, "top_k": 20} \
+            if args.repair_model_temperature is not None else None
+        return OllamaChatProvider(args.repair_model, context_window_tokens=config["context_window_tokens"],
+                                  seed=config["seed"], think=args.repair_think,
+                                  think_budget=args.repair_think_budget if args.repair_think else 0, sampling=sampling)
+    from llm_ontology.repair.refactoring_task import OllamaLoopProvider
+    return OllamaLoopProvider(context_window_tokens=config["context_window_tokens"], seed=config["seed"])
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--run-id", required=True)
@@ -77,6 +90,16 @@ def main(argv=None) -> int:
     parser.add_argument("--rule-author", metavar="MODEL", help="rule author of D3o: a local Ollama model (e.g. gpt-oss:20b) or "
                         "openrouter:<model> (e.g. openrouter:openai/gpt-oss-20b, needs OPENROUTER_API_KEY); repairs "
                         "stay with the configured model")
+    parser.add_argument("--repair-model", metavar="MODEL", help="local Ollama model for the attempts 2-3, the "
+                        "analysis of C/D1/D2 and the D2 rules (e.g. qwen3.5:9b); default: the matrix model; the "
+                        "reused first attempt stays the matrix answer")
+    parser.add_argument("--repair-think", action="store_true",
+                        help="--repair-model: thinking mode on (default off, as the matrix model has none)")
+    parser.add_argument("--repair-think-budget", type=int, default=8192,
+                        help="--repair-think: extra tokens for the thinking, added to every token limit and the context")
+    parser.add_argument("--repair-model-temperature", type=float, metavar="T",
+                        help="--repair-model: this temperature (with top_p 0.95, top_k 20) for every call of the model "
+                        "(attempts 2-3, analyses, D2 rules); default: as the matrix (0)")
     parser.add_argument("--d3-author", metavar="MODEL", help="rule author of D3 (default: the repair model); a local "
                         "Ollama model such as gpt-oss:20b or openrouter:<model>")
     parser.add_argument("--rule-author-backend", default="local", choices=["local", "openrouter"],
@@ -101,7 +124,7 @@ def main(argv=None) -> int:
         pool_path = REPO / config["mechanism_fixtures"]["pool"]
         source = None
     else:
-        from llm_ontology.repair.refactoring_task import OllamaLoopProvider, RefactoringTask
+        from llm_ontology.repair.refactoring_task import RefactoringTask
         if args.build_devset:
             from llm_ontology.repair import devset
             dev = read_json(REPO / "configs/repair/devset_pv.json")
@@ -121,7 +144,7 @@ def main(argv=None) -> int:
             selected = _order(task.cases(), config["order_seed"]) if args.reuse_first_attempt else task.cases()
             if args.cases != "all":
                 selected = selected[:int(args.cases)]
-            provider = OllamaLoopProvider(context_window_tokens=config["context_window_tokens"], seed=config["seed"])
+            provider = _repair_provider(args, config)
             rows = devset.first_answers(root, task, provider, repo=REPO, d1=d1,
                                         max_new_tokens=config["max_new_tokens"][args.task],
                                         analysis_tokens=config["analysis_max_new_tokens"], cases=selected,
@@ -142,7 +165,7 @@ def main(argv=None) -> int:
             provider = rule_author(_author_spec(args), context_window_tokens=config["context_window_tokens"],
                                    seed=config["seed"], think=args.rule_author_think)
         else:
-            provider = OllamaLoopProvider(context_window_tokens=config["context_window_tokens"], seed=config["seed"])
+            provider = _repair_provider(args, config)
         if root.exists() and (root / "loop_plan.json").exists():
             raise SystemExit("Run ID belongs to a loop run; use a new run ID for the replay")
         rows = replay(RUNS / args.replay_d2_from, root, task, provider, analysis_tokens=config["analysis_max_new_tokens"],
@@ -174,7 +197,7 @@ def main(argv=None) -> int:
             "config_sha256": sha(CONFIG.read_text()), "commit": _commit(), "order_seed": config["order_seed"],
             "cases": [c["id"] for c in cases], "source_run": source.name if source else None,
             "d1_sha256": R.base_hash(d1), "pool_sha256": sha(pool_path.read_text()) if pool_path.exists() else None,
-            "provider": "scripted-mock" if args.mock else "ollama:" + config["model"],
+            "provider": "scripted-mock" if args.mock else "ollama:" + (args.repair_model or config["model"]),
             "max_attempts": config["max_attempts"]}
     if args.operation:
         plan["operation"] = args.operation
@@ -184,6 +207,10 @@ def main(argv=None) -> int:
         plan["variants"] = args.variants.split(",")
     if args.rule_author:
         plan.update(rule_author=_author_spec(args), rule_author_think=args.rule_author_think)
+    if args.repair_model:  # absent by default, so earlier plans stay comparable
+        plan.update(repair_model=args.repair_model, repair_think=args.repair_think,
+                    repair_think_budget=args.repair_think_budget if args.repair_think else 0,
+                    repair_model_temperature=args.repair_model_temperature)
     if args.d3_author:
         plan.update(d3_author=args.d3_author, rule_author_think=args.rule_author_think)
     plan["d2_acceptance"] = args.d2_acceptance
@@ -208,7 +235,7 @@ def main(argv=None) -> int:
         if not pool_path.exists():
             raise SystemExit("Run --build-pool first")
         pool = load_pool(pool_path)
-        provider = OllamaLoopProvider(context_window_tokens=config["context_window_tokens"], seed=config["seed"])
+        provider = _repair_provider(args, config)
     from llm_ontology.repair.loop import ALL_VARIANTS
     variants, authors = tuple(args.variants.split(",")), {}
     if set(variants) - set(ALL_VARIANTS):

@@ -196,9 +196,13 @@ class OllamaChatProvider:
     the other variants; ``think`` sets the reasoning effort (its tokens count toward the limit)."""
 
     def __init__(self, model: str, *, context_window_tokens: int, seed: int, think: str | bool = "low",
-                 host: str = "http://localhost:11434", timeout: int = 1800):
+                 host: str = "http://localhost:11434", timeout: int = 1800, think_budget: int = 0,
+                 sampling: dict | None = None):
         self.model, self.context, self.seed, self.think, self.host, self.timeout = \
             model, context_window_tokens, seed, think, host, timeout
+        # think_budget: extra tokens for the thinking (they count toward num_predict and the context);
+        # sampling: fixed temperature/top_p/top_k for every call (a thinking model should not decode greedily)
+        self.think_budget, self.sampling = think_budget, dict(sampling or {})
         self.name = "ollama-chat:" + model
         self.digest = self._digest()
 
@@ -223,12 +227,13 @@ class OllamaChatProvider:
         out = self._request("/api/chat", {
             "model": self.model, "messages": [{"role": "user", "content": prompt}], "stream": False,
             "format": schema, "think": self.think,
-            "options": {"num_ctx": self.context, "num_predict": max_tokens, "temperature": temperature,
-                        "top_p": 0.9, "seed": self.seed}})
+            "options": {"num_ctx": self.context + self.think_budget, "num_predict": max_tokens + self.think_budget,
+                        "temperature": temperature, "top_p": 0.9, "seed": self.seed, **self.sampling}})
         message = out.get("message") or {}
         return Generation(message.get("content", ""), out.get("prompt_eval_count"), out.get("eval_count"),
                           perf_counter() - start, {"done_reason": out.get("done_reason"), "model": self.model,
                                                    "model_digest": self.digest, "think": self.think,
+                                                   "temperature": self.sampling.get("temperature", temperature),
                                                    "thinking_chars": len(message.get("thinking") or "")})
 
 
