@@ -116,8 +116,9 @@ D3o 56/82.
 | D3 | 84 | 45 | 574 279 | 123 139 | 5 076 |
 | D3o | 82 | 45 | 550 371 | 105 470 | 3 609 |
 
-Beh sa spustil 28. 11. o 21:50 a skončil pred 29. 11. 13:53 (presný koniec je v `run.log`); Ollama striedala Qwen a gpt-oss. Odhad nákladov na OpenRouter pred
-behom bol asi 0,8 USD; skutočnú sumu treba odčítať z účtu OpenRouter.
+Beh sa spustil 28. 11. o 21:50 a skončil pred 29. 11. 13:53 (presný koniec je v `run.log`); Ollama striedala Qwen a gpt-oss. Celková útrata na OpenRouteri za všetky
+behy s gpt-6.2-sol bola 1,16 USD (podľa účtu). Z toho 0,36 USD pripadá na replay porovnania autorov
+pravidiel, takže na celý beh pripadá približne 0,80 USD, čo zodpovedá odhadu pred behom.
 
 ## Predchádzajúce behy (vývoj)
 
