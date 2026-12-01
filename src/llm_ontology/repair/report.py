@@ -140,7 +140,9 @@ def rule_summary(root: Path, variant: str) -> dict:
                       "precision": round(caught / (caught + fp), 3) if caught + fp else None,
                       "recall": round(caught / checks["heldout_positives"], 3) if checks["heldout_positives"] else None,
                       "added_coverage": len(checks.get("added_coverage") or [])})
-    adds = [e for e in proposals if (e.get("proposal") or {}).get("decision") in ("add", "revise")]
+    # the model may answer rule_proposal with a plain string instead of an object: no add/revise then
+    adds = [e for e in proposals if isinstance(e.get("proposal"), dict)
+            and e["proposal"].get("decision") in ("add", "revise")]
     own = {"tasks": 0, "flagged_own_attempt": 0, "flagged_attempt_2": 0, "passed_after_flag": 0, "passed": 0}
     for comp in root.glob(f"cases/*/{variant}/completion.json"):
         c = read_json(comp)

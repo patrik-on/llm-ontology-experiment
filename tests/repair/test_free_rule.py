@@ -167,3 +167,21 @@ def test_message_with_concrete_code_is_rejected(message):
 ])
 def test_general_message_is_accepted(message):
     assert F.check_message(message, ["m", "name0"]) == message
+
+
+def test_rule_summary_tolerates_a_string_proposal(tmp_path):
+    """Qwen3.5 once answered rule_proposal with a plain string; the report must still be built."""
+    import json
+
+    from llm_ontology.repair.report import rule_summary
+
+    ledger = tmp_path / "rulebase_d2" / "ledger.jsonl"
+    ledger.parent.mkdir()
+    rows = [{"type": "task_start", "task": "t1", "group": "g", "version": 0},
+            {"type": "proposal", "task": "t1", "group": "g", "proposal": "no rule needed",
+             "decision": "rejected", "reason": "bad_combination"},
+            {"type": "proposal", "task": "t2", "group": "h", "proposal": {"decision": "add"},
+             "decision": "rejected", "reason": "evidence_not_found"}]
+    ledger.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    summary = rule_summary(tmp_path, "D2")
+    assert summary["proposals"] == 2 and summary["add_or_revise"] == 1
