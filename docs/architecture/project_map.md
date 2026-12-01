@@ -37,4 +37,4 @@ benchmark workflows. Outputs are owned by the corresponding matrix under
 
 Training checkpoints, datasets and RAG indexes are preserved independently of
 evaluation lifecycle. The handcrafted smoke cases are archived in
-`thesis_materials/handcrafted_skills/smoke_cases/`; there is no active smoke evaluator.
+`thesis_materials/archive/handcrafted_skills/smoke_cases/`; there is no active smoke evaluator.

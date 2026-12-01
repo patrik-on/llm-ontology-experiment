@@ -36,7 +36,7 @@ A version suffix in a name is an identity, not an alternative. Use these:
 
 - `docs/archive/`, `thesis_materials/`
   (writing material and historical reports, not code to change)
-- `thesis_materials/handcrafted_skills/archive_manifest.json` (4 MB)
+- `thesis_materials/archive/handcrafted_skills/archive_manifest.json` (4 MB)
 - `data/`, `artifacts/`, `benchmarks/` (data and outputs, mostly Git-ignored)
 - dated docs `*_2026-*.md` are point-in-time receipts, not current instructions
 

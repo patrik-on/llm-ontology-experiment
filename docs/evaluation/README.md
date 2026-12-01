@@ -36,7 +36,7 @@ points, configs and results have been removed, rather than hidden behind wrapper
 Earlier implementation and preparation checks (2026-11-13): [validation summary](../archive/evaluation/validation_2026-11-13.md).
 
 For research motivation, design choices, metrics and interpretation, read the
-[evaluation design report](../../thesis_materials/reports/evaluation_design_2026-11-13.md).
+[evaluation design report](../../thesis_materials/archive/reports/evaluation_design_2026-11-13.md).
 Historical handcrafted skills/AGENTS results are isolated in
-[thesis materials](../../thesis_materials/handcrafted_skills/README.md), not in
+[thesis materials](../../thesis_materials/archive/handcrafted_skills/README.md), not in
 the active matrix output namespace and not combined with current scores.
