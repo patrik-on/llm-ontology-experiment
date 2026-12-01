@@ -7,6 +7,8 @@ plán celého behu [`docs/evaluation/repair_loop_full_plan.md`](../../docs/evalu
 kód `src/llm_ontology/repair/`. Dáta behov sú lokálne v `artifacts/evaluation/runs/<run ID>/`
 (nie sú v Gite).
 
+Druhý beh s novším opravujúcim modelom Qwen3.5-9B: [2026-12-01_slucka_qwen35](../2026-12-01_slucka_qwen35/README.md).
+
 ## Hlavné zistenia
 
 1. **Spätná väzba z pravidiel opravu takmer nezlepšuje.** Pevné pravidlá D1 pridali oproti

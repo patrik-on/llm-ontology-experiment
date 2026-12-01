@@ -37,6 +37,7 @@ Príkazy a protokoly sú v [docs/evaluation/](../docs/evaluation/README.md).
 | [2026-11-23_navrh_slucka_c_d](2026-11-23_navrh_slucka_c_d/README.md) | návrh opravnej slučky bez ontológie (C) a s ontológiou a SHACL (D), SHACL tvary a príklady |
 | [2026-11-27_pilot_slucka_c_d1_d2](2026-11-27_pilot_slucka_c_d1_d2/README.md) | skúška mechanizmu slučky C, D1, D2 s náhradným modelom, bez výsledkov Qwen |
 | [2026-11-30_slucka_c_d_vysledky](2026-11-30_slucka_c_d_vysledky/README.md) | výsledky opravnej slučky C, D1, D2, D3, D3o na 95 úlohách refaktorovania |
+| [2026-12-01_slucka_qwen35](2026-12-01_slucka_qwen35/README.md) | druhý beh slučky s opravujúcim modelom Qwen3.5-9B (premýšľanie, teplota 0,6) a porovnanie s Qwen2.5 |
 | [archive/](archive/README.md) | historické podklady: smoke reporty, návrh evaluácií z 13. 11. s ramenom `rag_multi`, handcrafted experiment |
 
 ## Ako sem ukladať ďalšie materiály
