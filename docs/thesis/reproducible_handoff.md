@@ -2,8 +2,8 @@
 
 Writing-oriented materials now have a dedicated home:
 [thesis_materials](../../thesis_materials/README.md). Start with the
-[current evaluation design report](../../thesis_materials/reports/evaluation_design_2026-11-13.md)
-and the [historical handcrafted archive](../../thesis_materials/handcrafted_skills/README.md).
+[current evaluation design report](../../thesis_materials/archive/reports/evaluation_design_2026-11-13.md)
+and the [historical handcrafted archive](../../thesis_materials/archive/handcrafted_skills/README.md).
 This page remains a compact operational/reproducibility handoff.
 
 The supported experiment implementation consists of the

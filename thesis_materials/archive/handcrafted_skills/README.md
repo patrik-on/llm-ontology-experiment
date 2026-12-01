@@ -77,7 +77,7 @@ na súčasné matice ani s nimi zlúčiť do jednej tabuľky úspešnosti.
 neboli presunuté. V pôvodnom repozitári sú navigačné upozornenia.
 Absolútne Windows/WSL cesty v pôvodných JSON/logoch sú **historické**:
 prefix `.../si-context-eval/runs/` sa pri čítaní mapuje na
-`thesis_materials/handcrafted_skills/evidence/si-context-eval/runs/`.
+`thesis_materials/archive/handcrafted_skills/evidence/si-context-eval/runs/`.
 Obsah výsledkov, grade, modelové odpovede a ich hashe sa neprepisovali.
 
 Archív je dôkazový balík, nie prenositeľné runtime prostredie. Neobsahuje

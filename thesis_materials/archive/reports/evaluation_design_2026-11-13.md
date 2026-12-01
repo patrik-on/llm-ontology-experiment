@@ -211,13 +211,13 @@ exploratívne modelové merania a prípadné širšie potvrdenie.
 
 ## 9. Lokálne zdroje a súvis s handcrafted experimentom
 
-- [Testing runbook](../../docs/evaluation/testing_matrix_v1.md),
-  [refactoring runbook](../../docs/evaluation/refactoring_matrix_v1.md),
-  [overenie implementácie](../../docs/archive/evaluation/validation_2026-11-13.md).
-- [Konfigurácia testing](../../configs/benchmarks/testing_matrix_v1.json),
-  [konfigurácia refactoring](../../configs/benchmarks/refactoring_matrix_v1.json).
-- [Mapa implementácie](../../docs/architecture/project_map.md),
-  [SWE overlap audit](../../docs/datasets/swe_refactor_basic_overlap_2026-11-13.md).
+- [Testing runbook](../../../docs/evaluation/testing_matrix_v1.md),
+  [refactoring runbook](../../../docs/evaluation/refactoring_matrix_v1.md),
+  [overenie implementácie](../../../docs/archive/evaluation/validation_2026-11-13.md).
+- [Konfigurácia testing](../../../configs/benchmarks/testing_matrix_v1.json),
+  [konfigurácia refactoring](../../../configs/benchmarks/refactoring_matrix_v1.json).
+- [Mapa implementácie](../../../docs/architecture/project_map.md),
+  [SWE overlap audit](../../../docs/datasets/swe_refactor_basic_overlap_2026-11-13.md).
 - [Handcrafted archív](../handcrafted_skills/README.md): motivácia pre procesný
   kontext a poznatky o menovateľoch/gradere. Tamojšie agentové protokoly,
   datasety a výsledky sa **nezlučujú** s dnešnými jednokrokovými maticami.

@@ -1,7 +1,7 @@
 {
   "archived_at": "2026-11-13",
   "source_root": "C:\\Users\\patri\\OneDrive\\Dokumenty\\GitHub\\si-context-eval",
-  "archive_root": "thesis_materials/handcrafted_skills/evidence/si-context-eval",
+  "archive_root": "thesis_materials/archive/handcrafted_skills/evidence/si-context-eval",
   "path_mapping": "Historical Windows and /mnt/c/.../si-context-eval/runs paths map to this snapshot/runs; bytes and embedded paths were not rewritten.",
   "moved_roots": [
     "runs/experiments",
