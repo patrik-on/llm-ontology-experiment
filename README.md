@@ -275,6 +275,8 @@ python scripts/analysis/deep_analysis.py \
 | `docs/` | [index dokumentácie](docs/README.md): eval, výsledky, tréning, retrieval; datované záznamy v `docs/archive/` |
 | `thesis_materials/` | podklady na písanie práce |
 | `requirements-lock.txt`, `CITATION.cff` | presné verzie balíkov, citácia |
+| `https://www.st.fmph.uniba.sk/~oncak2/`| stránka |
+
 
 Pre agentov a nástroje je aktuálny zoznam aktívnych verzií v [AGENTS.md](AGENTS.md).
 
